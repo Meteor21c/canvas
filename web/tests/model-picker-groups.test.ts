@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { modelForPickerGroup, modelPickerGroups, type GroupedModelOption } from "../src/lib/model-picker-groups";
 
+import { videoModelDescription } from "../src/lib/video-model-descriptions";
+
 const options: GroupedModelOption[] = [
     { key: "key-a::image", channelId: "key-a", channelName: "我的密钥", groupId: 23, groupName: "绘图专用分组", model: "gpt-image-2.6", protocol: "openai" },
     { key: "key-b::image", channelId: "key-b", channelName: "另一把密钥", groupId: 23, groupName: "绘图专用分组", model: "gpt-image-2.6", protocol: "openai" },
@@ -31,4 +33,18 @@ test("workflow and protocol variants are not erased by model deduplication", () 
     const group = modelPickerGroups(variants)[0];
     expect(group.options).toHaveLength(4);
     expect(modelForPickerGroup(group.options, variants[3])?.key).toBe("workflow:b");
+});
+
+test("switching groups does not reuse the fixed-price MiniMax-H3 description", () => {
+    const videoOptions = [
+        { key: "fixed::h3", channelId: "fixed", channelName: "特价", groupId: 63, model: "MiniMax-H3", videoProvider: "fixed-video" },
+        { key: "scenario::h3", channelId: "scenario", channelName: "专用", groupId: 24, model: "MiniMax-H3", videoProvider: "scenario-video" },
+    ];
+    const groups = modelPickerGroups(videoOptions);
+    const selected = groups[0].options[0];
+    expect(videoModelDescription(selected.model, selected.videoProvider)).toContain("720p");
+
+    const other = modelForPickerGroup(groups[1].options, selected)!;
+    expect(other.model).toBe(selected.model);
+    expect(videoModelDescription(other.model, other.videoProvider)).toBeUndefined();
 });

@@ -1865,6 +1865,7 @@ function WorkbenchPanel({
                                             if (channelId) updateConfig("videoChannelId", channelId);
                                         }}
                                         capability="video"
+                                        showVideoModelDetails
                                         className="canvas-compact-control !h-11 !rounded-xl"
                                         onMissingConfig={() => openConfigDialog(false)}
                                         fullWidth
@@ -2260,6 +2261,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog }: {
                         if (channelId) updateConfig("videoChannelId", channelId);
                     }}
                     capability="video"
+                    showVideoModelDetails
                     fullWidth
                     onMissingConfig={() => openConfigDialog(false)}
                 />

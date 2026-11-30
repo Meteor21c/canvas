@@ -10,6 +10,7 @@ import { useAutoDLWorkflowNames } from "@/hooks/use-autodl-workflow";
 import { isWorkflowProtocol } from "@/lib/model-channel";
 import { modelForPickerGroup, modelPickerGroups } from "@/lib/model-picker-groups";
 import { cn } from "@/lib/utils";
+import { videoModelDescription } from "@/lib/video-model-descriptions";
 import type { WorkflowRef } from "@/lib/workflow-channel";
 import { filterModelsByCapability, normalizeLocalChannels, useConfigStore, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -24,14 +25,15 @@ type ModelPickerProps = {
     onWorkflowChange?: (ref?: WorkflowRef) => void;
     className?: string;
     fullWidth?: boolean;
+    showVideoModelDetails?: boolean;
     placeholder?: string;
     onMissingConfig?: () => void;
 };
 
-type PickerBase = { key: string; channelId?: string; channelName: string; groupId?: number; groupName?: string; protocol?: string; baseUrl?: string };
+type PickerBase = { key: string; channelId?: string; channelName: string; groupId?: number; groupName?: string; protocol?: string; baseUrl?: string; videoProvider?: string };
 type PickerOption = (PickerBase & { model: string }) | (PickerBase & { model: ""; workflowRef: WorkflowRef; label: string });
 
-export function ModelPicker({ config, value, channelId, capability, onChange, workflowRef, onWorkflowChange, className, fullWidth = false, placeholder = "选择模型", onMissingConfig }: ModelPickerProps) {
+export function ModelPicker({ config, value, channelId, capability, onChange, workflowRef, onWorkflowChange, className, fullWidth = false, showVideoModelDetails = false, placeholder = "选择模型", onMissingConfig }: ModelPickerProps) {
     const pickerId = useId();
     const [open, setOpen] = useState(false);
     const [groupOpen, setGroupOpen] = useState(false);
@@ -42,9 +44,9 @@ export function ModelPicker({ config, value, channelId, capability, onChange, wo
     const channelOptions = useMemo<PickerOption[]>(() => {
         const channels =
             config.channelMode === "remote"
-                ? config.publicChannels.map((channel) => ({ id: channel.id, protocol: channel.protocol, name: channel.name || "云端渠道", groupId: channel.groupId, groupName: channel.groupName, baseUrl: channel.baseUrl, models: channel.models, modelCapabilities: channel.modelCapabilities, workflows: channel.workflows || [] }))
+                ? config.publicChannels.map((channel) => ({ id: channel.id, protocol: channel.protocol, name: channel.name || "云端渠道", groupId: channel.groupId, groupName: channel.groupName, videoProvider: channel.videoProvider, baseUrl: channel.baseUrl, models: channel.models, modelCapabilities: channel.modelCapabilities, workflows: channel.workflows || [] }))
                 : normalizeLocalChannels(config).map((channel) => ({ id: channel.id, protocol: channel.protocol, name: channel.name || "本地渠道", baseUrl: channel.baseUrl, models: channel.models, modelCapabilities: channel.modelCapabilities, workflows: channel.workflowSummaries || [] }));
-        const filtered = channels.filter((channel) => !isWorkflowProtocol(channel.protocol || "")).flatMap((channel) => filterModelsByCapability(channel.models ?? [], capability, channel.protocol || "", channel.modelCapabilities).map((model) => ({ key: `${channel.id}::${model}`, channelId: channel.id, channelName: channel.name, groupId: "groupId" in channel ? channel.groupId : undefined, groupName: "groupName" in channel ? channel.groupName : undefined, protocol: channel.protocol, baseUrl: channel.baseUrl, model })));
+        const filtered = channels.filter((channel) => !isWorkflowProtocol(channel.protocol || "")).flatMap((channel) => filterModelsByCapability(channel.models ?? [], capability, channel.protocol || "", channel.modelCapabilities).map((model) => ({ key: `${channel.id}::${model}`, channelId: channel.id, channelName: channel.name, groupId: "groupId" in channel ? channel.groupId : undefined, groupName: "groupName" in channel ? channel.groupName : undefined, protocol: channel.protocol, baseUrl: channel.baseUrl, videoProvider: "videoProvider" in channel ? channel.videoProvider : undefined, model })));
         if (!workflowEnabled || !token) return filtered;
         const scope = config.channelMode === "remote" ? "system" : "personal";
         return [...filtered, ...channels.flatMap((channel) => isWorkflowProtocol(channel.protocol || "") ? channel.workflows.filter((entry) => entry.enabled && entry.capability === capability && entry.provider === channel.protocol).map((entry) => {
@@ -64,6 +66,9 @@ export function ModelPicker({ config, value, channelId, capability, onChange, wo
     const options = grouped ? activeGroup?.options || [] : channelOptions;
     const current = workflowRef && workflowEnabled ? (currentOption && "label" in currentOption ? currentOption.label : "") : value || "";
     const currentValue = current && currentOption ? currentOption.key : "";
+    const selectedDescription = showVideoModelDetails && currentOption
+        ? videoModelDescription(currentOption.model, currentOption.videoProvider)
+        : undefined;
     const chooseOption = (option?: PickerOption) => {
         if (!option) return;
         if ("workflowRef" in option) onWorkflowChange?.(option.workflowRef);
@@ -130,6 +135,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, wo
         >
             <SelectTrigger
                 aria-label="选择模型"
+                aria-describedby={selectedDescription ? `${pickerId}-model-description` : undefined}
                 className={triggerClass}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
@@ -152,7 +158,7 @@ export function ModelPicker({ config, value, channelId, capability, onChange, wo
                 {options.length ? (
                     options.map((option) => (
                         <SelectItem key={option.key} value={option.key} textValue={`${"workflowRef" in option ? option.label : modelLabel(option.model, option)} ${option.model} ${option.channelName}`}>
-                            <ModelLabel model={"workflowRef" in option ? option.workflowRef.workflowId : option.model} label={"workflowRef" in option ? `工作流 · ${option.label}` : modelLabel(option.model, option)} channelName={grouped ? undefined : option.channelName} price={"workflowRef" in option ? undefined : { config, model: option.model, channelId: option.channelId, kind: pricingKind(config, option, capability) }} />
+                            <ModelLabel model={"workflowRef" in option ? option.workflowRef.workflowId : option.model} label={"workflowRef" in option ? `工作流 · ${option.label}` : modelLabel(option.model, option)} channelName={grouped ? undefined : option.channelName} description={showVideoModelDetails ? videoModelDescription(option.model, option.videoProvider) : undefined} price={"workflowRef" in option ? undefined : { config, model: option.model, channelId: option.channelId, kind: pricingKind(config, option, capability) }} />
                         </SelectItem>
                     ))
                 ) : (
@@ -162,6 +168,11 @@ export function ModelPicker({ config, value, channelId, capability, onChange, wo
                 )}
             </SelectContent>
         </Select>
+        {selectedDescription ? (
+            <p id={`${pickerId}-model-description`} className="text-xs leading-relaxed text-muted-foreground">
+                {selectedDescription}
+            </p>
+        ) : null}
         </div>
     );
 }
@@ -171,11 +182,14 @@ function pricingKind(config: AiConfig, option: PickerOption, capability?: ModelC
     return kind === "image" || kind === "video" ? kind : undefined;
 }
 
-function ModelLabel({ model, label, channelName, price }: { model: string; label?: string; channelName?: string; price?: { config: AiConfig; model: string; channelId?: string; kind?: PricingKind } }) {
+function ModelLabel({ model, label, channelName, description, price }: { model: string; label?: string; channelName?: string; description?: string; price?: { config: AiConfig; model: string; channelId?: string; kind?: PricingKind } }) {
     return (
-        <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("flex min-w-0 gap-2", description ? "items-start py-1" : "items-center")}>
             <ModelIcon model={model} />
-            <span className="truncate" title={model}>{label || model}</span>
+            <span className="block min-w-0">
+                <span className="block truncate" title={model}>{label || model}</span>
+                {description ? <span className="mt-0.5 block whitespace-normal text-xs leading-relaxed text-muted-foreground">{description}</span> : null}
+            </span>
             {channelName ? <span className="ml-auto max-w-24 shrink-0 truncate text-xs opacity-50">{channelName}</span> : null}
             {price ? <ModelPricePopover {...price} /> : null}
         </span>
