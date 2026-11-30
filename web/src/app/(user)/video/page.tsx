@@ -242,6 +242,7 @@ function VideoGenerationPage() {
     const klingAcceptsVideoReferences = klingOmni === "reference-to-video" || klingOmni === "transformation";
     const referenceImageLimit = videoCapabilities?.videoInput?.referenceLimits.images ?? (klingOmni === "text-to-video" ? 0 : klingOmni === "image-to-video" ? 2 : klingOmni === "transformation" ? 4 : isKlingWorkbench && klingOmni !== "reference-to-video" ? 2 : referenceLimits.images);
     const videoReferenceLimit = videoCapabilities?.videoInput?.referenceLimits.videos ?? (klingAcceptsVideoReferences ? 1 : referenceLimits.videos);
+    const audioReferenceLimit = videoCapabilities?.videoInput?.referenceLimits.audios ?? referenceLimits.audios;
     const hasPendingLogs = logs.some((log) => (log.status === "生成中" || (log.status === "停止中" && !log.error)) && log.task && !log.video);
     const hasPendingTasks = hasPendingLogs || pendingCount > 0 || results.some((item) => item.status === "stopping" && !item.error);
     const usesBackendVideoTasks = (value: AiConfig) => value.channelMode === "remote" || (value.channelMode === "local" && Boolean(token));
@@ -466,7 +467,7 @@ function VideoGenerationPage() {
         const imageFiles = selectedFiles.filter((file) => file.type.startsWith("image/") && file.size <= SEEDANCE_REFERENCE_LIMITS.imageMaxBytes).slice(0, Math.max(0, referenceImageLimit - references.length));
         const videoFiles =
             isKlingWorkbench && !klingAcceptsVideoReferences ? [] : selectedFiles.filter((file) => file.type.startsWith("video/") && file.size <= referenceLimits.videoMaxBytes).slice(0, Math.max(0, videoReferenceLimit - videoReferences.length));
-        const audioFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => isSupportedAudioFile(file) && file.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, referenceLimits.audios - audioReferences.length);
+        const audioFiles = isKlingWorkbench ? [] : selectedFiles.filter((file) => isSupportedAudioFile(file) && file.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, Math.max(0, audioReferenceLimit - audioReferences.length));
         if (selectedFiles.some((file) => file.type.startsWith("image/") && file.size > SEEDANCE_REFERENCE_LIMITS.imageMaxBytes)) message.warning("已忽略超过 30MB 的参考图");
         if (selectedFiles.some((file) => file.type.startsWith("video/") && file.size > referenceLimits.videoMaxBytes)) message.warning(`已忽略超过 ${referenceLimits.videoMaxBytes / 1024 / 1024}MB 的参考视频`);
         if (selectedFiles.some((file) => isSupportedAudioFile(file) && file.size > SEEDANCE_REFERENCE_LIMITS.audioMaxBytes)) message.warning("已忽略超过 15MB 的参考音频");
@@ -493,7 +494,7 @@ function VideoGenerationPage() {
             const nextAudioReferences = autodl ? uploadedAudioReferences : filterAudioReferencesByDuration(audioReferences, uploadedAudioReferences, referenceLimits, message.warning);
             setReferences((value) => [...value, ...nextReferences].slice(0, referenceImageLimit));
             setVideoReferences((value) => [...value, ...nextVideoReferences].slice(0, videoReferenceLimit));
-            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, referenceLimits.audios));
+            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, audioReferenceLimit));
             if (nextReferences.length) message.success(`已上传 ${nextReferences.length} 张参考图`);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "参考素材上传失败");
@@ -639,7 +640,7 @@ function VideoGenerationPage() {
                 message.error("剪切板里没有可读取的音频");
                 return;
             }
-            const usable = blobs.filter((blob) => blob.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, referenceLimits.audios - audioReferences.length);
+            const usable = blobs.filter((blob) => blob.size <= SEEDANCE_REFERENCE_LIMITS.audioMaxBytes).slice(0, Math.max(0, audioReferenceLimit - audioReferences.length));
             if (blobs.some((blob) => blob.size > SEEDANCE_REFERENCE_LIMITS.audioMaxBytes)) message.warning("已忽略超过 15MB 的参考音频");
             const uploadedAudioReferences = await Promise.all(
                 usable.map(async (blob, index) => {
@@ -648,7 +649,7 @@ function VideoGenerationPage() {
                 }),
             );
             const nextAudioReferences = autodl ? uploadedAudioReferences : filterAudioReferencesByDuration(audioReferences, uploadedAudioReferences, referenceLimits, message.warning);
-            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, referenceLimits.audios));
+            setAudioReferences((value) => [...value, ...nextAudioReferences].slice(0, audioReferenceLimit));
             message.success(`已读取 ${nextAudioReferences.length} 个参考音频`);
         } catch {
             message.error("剪切板里没有可读取的音频");
@@ -1251,7 +1252,7 @@ function VideoGenerationPage() {
             }
             const picked = [{ id: nanoid(), name: payload.title, type: payload.mimeType || "audio/mpeg", url: payload.url, storageKey: payload.storageKey, durationMs: payload.durationMs }];
             const next = autodl ? picked : filterAudioReferencesByDuration(audioReferences, picked, referenceLimits, message.warning);
-            setAudioReferences((value) => [...value, ...next].slice(0, referenceLimits.audios));
+            setAudioReferences((value) => [...value, ...next].slice(0, audioReferenceLimit));
         };
 
         if (assetPickerTarget === "element") {
@@ -1937,7 +1938,7 @@ function WorkbenchPanel({
                                 从素材库选择
                             </Button>
                         </div>
-                        <ReferenceImageStrip references={references} maxCount={referenceLimits.images} onRemoveReference={onRemoveReference} onMoveReference={onMoveReference} />
+                        <ReferenceImageStrip references={references} maxCount={inputPolicy?.referenceLimits.images ?? referenceLimits.images} onRemoveReference={onRemoveReference} onMoveReference={onMoveReference} />
                     </div>
                 </WorkbenchSection>) : null}
                 {(!inputPolicy || inputPolicy.referenceTypes.includes("video") || videoReferences.length > 0) ? (<WorkbenchSection title="参考视频" count={videoReferences.length}>
@@ -1953,7 +1954,7 @@ function WorkbenchPanel({
                                 从素材库选择
                             </Button>
                         </div>
-                        <ReferenceVideoStrip references={videoReferences} maxCount={referenceLimits.videos} onRemoveReference={onRemoveVideoReference} onMoveReference={onMoveVideoReference} />
+                        <ReferenceVideoStrip references={videoReferences} maxCount={inputPolicy?.referenceLimits.videos ?? referenceLimits.videos} onRemoveReference={onRemoveVideoReference} onMoveReference={onMoveVideoReference} />
                     </div>
                 </WorkbenchSection>) : null}
                 {(!inputPolicy || inputPolicy.referenceTypes.includes("audio") || audioReferences.length > 0) ? (<WorkbenchSection title="参考音频" count={audioReferences.length}>
@@ -1969,11 +1970,12 @@ function WorkbenchPanel({
                                 从素材库选择
                             </Button>
                         </div>
-                        <ReferenceAudioStrip references={audioReferences} maxCount={referenceLimits.audios} onRemoveReference={onRemoveAudioReference} onMoveReference={onMoveAudioReference} />
+                        <ReferenceAudioStrip references={audioReferences} maxCount={inputPolicy?.referenceLimits.audios ?? referenceLimits.audios} onRemoveReference={onRemoveAudioReference} onMoveReference={onMoveAudioReference} />
                     </div>
                 </WorkbenchSection>) : null}
                 <p className="text-xs leading-5 text-stone-500">{REFERENCE_UPLOAD_NOTICE} · 素材保留7天</p>
-                {inputPolicy ? <p className="text-xs text-stone-500">首尾帧与参考素材分开使用{inputPolicy.referenceDuration ? "；参考视频、音频 " + inputPolicy.referenceDuration.min + "–" + inputPolicy.referenceDuration.max + " 秒" : ""}</p> : null}
+                {inputPolicy && frameReferencesEnabled && !inputPolicy.framesWithReferences ? <p className="text-xs text-stone-500">首尾帧与参考素材分开使用</p> : null}
+                {inputPolicy?.referenceDuration ? <p className="text-xs text-stone-500">参考视频、音频 {inputPolicy.referenceDuration.min}–{inputPolicy.referenceDuration.max} 秒</p> : null}
                 {materialError ? <p role="alert" className="text-xs text-red-600">{materialError}</p> : null}
                 {motionControl ? <CharacterOrientationSetting value={config.videoCharacterOrientation} onChange={(value) => updateConfig("videoCharacterOrientation", value)} /> : null}
                 <GenerationSettings config={config} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
