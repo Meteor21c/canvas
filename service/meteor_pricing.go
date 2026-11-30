@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,7 @@ type MeteorDuration struct {
 	Min    int   `json:"min"`
 	Max    int   `json:"max"`
 	Values []int `json:"values,omitempty"`
+	Fixed  bool  `json:"fixed,omitempty"`
 }
 type MeteorCapabilities struct {
 	VideoInput     *MeteorVideoInputPolicy `json:"videoInput,omitempty"`
@@ -115,6 +117,7 @@ type MeteorCapabilities struct {
 	Kind           string                  `json:"kind"`
 	Model          string                  `json:"model"`
 	ChannelID      string                  `json:"channelId"`
+	VideoProvider  string                  `json:"videoProvider,omitempty"`
 	Available      bool                    `json:"available"`
 	MaxBatch       int                     `json:"maxBatch"`
 	MaxReferences  int                     `json:"maxReferences"`
@@ -122,6 +125,7 @@ type MeteorCapabilities struct {
 	Watermark      bool                    `json:"watermark"`
 	Resolutions    []string                `json:"resolutions"`
 	OutputFormats  []string                `json:"outputFormats,omitempty"`
+	FixedDuration  bool                    `json:"fixedDuration,omitempty"`
 	Duration       *MeteorDuration         `json:"duration"`
 	SupportsAudio  bool                    `json:"supportsAudio"`
 	AspectRatios   []string                `json:"aspectRatios"`
@@ -143,14 +147,24 @@ type meteorRawScenario struct {
 	SaleMillion     json.RawMessage      `json:"sale_per_million"`
 	OfficialMillion json.RawMessage      `json:"official_per_million"`
 	Ratio           json.RawMessage      `json:"sale_rate_to_official"`
+	SaleTask        json.RawMessage      `json:"sale_per_task"`
+	OfficialTask    json.RawMessage      `json:"official_per_task"`
+	Resolution      string               `json:"resolution"`
 	FrameRate       int                  `json:"frame_rate"`
 	Surcharges      []meteorRawSurcharge `json:"surcharges"`
 }
 type meteorVideoCatalog struct {
-	Model       string               `json:"model"`
-	Resolutions []string             `json:"resolutions"`
-	Scenarios   []meteorRawScenario  `json:"scenarios"`
-	Models      []meteorVideoCatalog `json:"models"`
+	Model            string                  `json:"model"`
+	Provider         string                  `json:"provider"`
+	Source           string                  `json:"source"`
+	AvailableModels  []string                `json:"available_models"`
+	PricingAvailable *bool                   `json:"pricing_available"`
+	Duration         *MeteorDuration         `json:"duration"`
+	AspectRatios     []string                `json:"aspect_ratios"`
+	VideoInput       *meteorHajimiVideoInput `json:"video_input"`
+	Resolutions      []string                `json:"resolutions"`
+	Scenarios        []meteorRawScenario     `json:"scenarios"`
+	Models           []meteorVideoCatalog    `json:"models"`
 }
 
 var meteorPricingCache = struct {
@@ -237,7 +251,7 @@ func meteorMainVideoCatalog(ctx context.Context, channel model.ModelChannel, mod
 		}
 	}
 	raw.Models = nil
-	if len(raw.Scenarios) == 0 || len(raw.Resolutions) == 0 {
+	if channel.VideoProvider != MeteorFixedVideoProvider && (len(raw.Scenarios) == 0 || len(raw.Resolutions) == 0) {
 		return raw, errors.New("此模型参数暂不可用")
 	}
 	meteorPricingCache.Lock()
@@ -313,6 +327,10 @@ func MeteorMediaCapabilities(ctx context.Context, userID, kind, channelID, model
 	}
 	cap.MaxBatch = 1
 	cap.ForcedProtocol = "sub2api"
+	cap.VideoProvider = channel.VideoProvider
+	if channel.VideoProvider == MeteorFixedVideoProvider {
+		return meteorHajimiVideoCapabilities(ctx, channel, cap), nil
+	}
 	cap.Duration = meteorVideoDuration(modelName)
 	cap.VideoInput = meteorVideoInputPolicy(modelName)
 	if cap.VideoInput != nil {
@@ -427,28 +445,39 @@ func ValidateMeteorVideoParameters(ctx context.Context, userID string, input Met
 	if err != nil {
 		return err
 	}
-	if !cap.Available || (cap.Duration == nil && cap.Operation != "enhance") {
+	return ValidateMeteorVideoCapability(cap, input)
+}
+
+func ValidateMeteorVideoCapability(cap MeteorCapabilities, input MeteorQuoteInput) error {
+	if !cap.Available || (cap.Duration == nil && !cap.FixedDuration && cap.Operation != "enhance") {
+		if cap.Notice != "" {
+			return errors.New(cap.Notice)
+		}
 		return errors.New("此视频模型的可用参数尚未确认，请刷新模型后重试")
 	}
-	if cap.Duration != nil && (input.Duration < cap.Duration.Min || input.Duration > cap.Duration.Max) {
+	if cap.Duration != nil && (input.Duration < cap.Duration.Min || input.Duration > cap.Duration.Max || len(cap.Duration.Values) > 0 && !slices.Contains(cap.Duration.Values, input.Duration)) {
 		return fmt.Errorf("视频时长须在%d到%d秒之间", cap.Duration.Min, cap.Duration.Max)
 	}
-	if input.InputImageCount < 0 || input.InputImageCount > 10 || input.InputVideoSeconds < 0 || input.InputVideoSeconds > 900 || input.SourceDurationSeconds < 0 || input.SourceDurationSeconds > 300 || math.IsNaN(input.InputVideoSeconds) || math.IsInf(input.InputVideoSeconds, 0) || math.IsNaN(input.SourceDurationSeconds) || math.IsInf(input.SourceDurationSeconds, 0) {
+	if input.InputImageCount < 0 || input.InputImageCount > max(10, cap.MaxReferences) || input.InputVideoSeconds < 0 || input.InputVideoSeconds > 900 || input.SourceDurationSeconds < 0 || input.SourceDurationSeconds > 300 || math.IsNaN(input.InputVideoSeconds) || math.IsInf(input.InputVideoSeconds, 0) || math.IsNaN(input.SourceDurationSeconds) || math.IsInf(input.SourceDurationSeconds, 0) {
 		return errors.New("参考素材计价参数无效")
 	}
 	if cap.VideoInput != nil && input.InputImageCount > max(2, cap.VideoInput.ReferenceLimits.Images) {
 		return errors.New("参考图片数量超过模型限制")
+	}
+	resolution := input.Resolution
+	if resolution == "" && cap.VideoProvider == MeteorFixedVideoProvider && slices.Equal(cap.Resolutions, []string{"auto"}) {
+		resolution = "auto"
 	}
 	for _, row := range cap.Scenarios {
 		if cap.Operation == "enhance" {
 			if input.Audio || input.InputImageCount != 0 || row.FrameRate != input.FrameRate {
 				continue
 			}
-		} else if row.Audio != input.Audio || row.InputVideo != input.InputVideo {
+		} else if row.Audio != input.Audio || row.BillingMode != "task" && row.InputVideo != input.InputVideo {
 			continue
 		}
 		for _, value := range row.Resolutions {
-			if strings.EqualFold(value, input.Resolution) {
+			if strings.EqualFold(value, resolution) {
 				return nil
 			}
 		}
@@ -482,7 +511,14 @@ func MeteorMediaQuote(ctx context.Context, userID string, input MeteorQuoteInput
 	}
 	query := url.Values{"model": {input.Model}, "resolution": {input.Resolution}, "duration": {strconv.Itoa(input.Duration)}, "audio": {strconv.FormatBool(input.Audio)}, "input_video": {strconv.FormatBool(input.InputVideo)}}
 	query.Set("aspect_ratio", input.Size)
-	if input.Model == "tencent-mps-superres" {
+	if channel.VideoProvider == MeteorFixedVideoProvider {
+		if input.Duration <= 0 {
+			query.Del("duration")
+		}
+		if input.Resolution == "" || strings.EqualFold(input.Resolution, "auto") {
+			query.Del("resolution")
+		}
+	} else if input.Model == "tencent-mps-superres" {
 		// Enhancement has no output-duration control. Omit unrelated zero values
 		// because the gateway validates every supplied estimate independently.
 		query.Del("duration")
@@ -503,6 +539,9 @@ func MeteorMediaQuote(ctx context.Context, userID string, input MeteorQuoteInput
 		OfficialSecond     json.RawMessage      `json:"official_per_second"`
 		Ratio              json.RawMessage      `json:"sale_rate_to_official"`
 		Precharge          json.RawMessage      `json:"precharge_amount"`
+		Reserved           json.RawMessage      `json:"reserved_amount"`
+		SaleTask           json.RawMessage      `json:"sale_per_task"`
+		OfficialTask       json.RawMessage      `json:"official_per_task"`
 		Surcharges         []meteorRawSurcharge `json:"surcharges"`
 		EstimatedSurcharge json.RawMessage      `json:"estimated_surcharge_amount"`
 		EstimatedAmount    json.RawMessage      `json:"estimated_amount"`
@@ -518,6 +557,9 @@ func MeteorMediaQuote(ctx context.Context, userID string, input MeteorQuoteInput
 	quote.Currency = raw.Currency
 	quote.SaleRateToOfficial = meteorDecimal(raw.Ratio)
 	quote.PrechargeAmount = meteorDecimal(raw.Precharge)
+	if quote.PrechargeAmount == nil {
+		quote.PrechargeAmount = meteorDecimal(raw.Reserved)
+	}
 	quote.Surcharges = meteorSafeSurcharges(raw.Surcharges)
 	quote.EstimatedSurchargeAmount = meteorDecimal(raw.EstimatedSurcharge)
 	if raw.EstimateSource == "personal" || raw.EstimateSource == "default" || raw.EstimateSource == "exact" {
@@ -545,6 +587,15 @@ func MeteorMediaQuote(ctx context.Context, userID string, input MeteorQuoteInput
 		quote.SiteUnitPrice = meteorDecimal(raw.SaleMillion)
 		quote.OfficialUnitPrice = meteorDecimal(raw.OfficialMillion)
 		quote.Notice = "先预扣，完成后按实际输出Token结算，多退少补"
+	}
+	if raw.Mode == "task" && channel.VideoProvider == MeteorFixedVideoProvider {
+		quote.Unit = "request"
+		quote.SiteUnitPrice = meteorDecimal(raw.SaleTask)
+		quote.OfficialUnitPrice = meteorDecimal(raw.OfficialTask)
+		quote.EstimatedAmount = quote.SiteUnitPrice
+		quote.Exact = true
+		quote.EstimateSource = "exact"
+		quote.Notice = "按条计费"
 	}
 	quote.Available = quote.SiteUnitPrice != nil && quote.PrechargeAmount != nil
 	return quote, nil

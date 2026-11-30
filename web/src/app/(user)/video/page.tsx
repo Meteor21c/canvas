@@ -39,7 +39,7 @@ import { PriceSummary } from "@/components/pricing/price-summary";
 import { VideoEnhancePanel } from "@/components/video/video-enhance-dialog";
 import { VIDEO_ENHANCE_MODEL } from "@/services/api/video-enhance";
 import { useVideoCapabilities } from "@/hooks/use-meteor-pricing";
-import { assertReferenceFileSize, inspectReferenceFile, referenceAccept, REFERENCE_UPLOAD_NOTICE, videoInputError } from "@/lib/meteor-video-input";
+import { assertReferenceFileSize, inspectReferenceFile, referenceAccept, REFERENCE_UPLOAD_NOTICE, resolveFixedVideoSettings, videoInputError } from "@/lib/meteor-video-input";
 import { fetchMeteorCapabilities } from "@/services/api/meteor-pricing";
 import type { MeteorCapabilities } from "@/types/meteor-pricing";
 import { useAutoDLWorkflow } from "@/hooks/use-autodl-workflow";
@@ -227,6 +227,13 @@ function VideoGenerationPage() {
     const { data: autodlWorkflow, error: autodlError } = useAutoDLWorkflow(videoConfig, model);
     const autodlCapabilities = getAutoDLCapabilities(autodlWorkflow);
     const { data: videoCapabilities } = useVideoCapabilities(videoConfig, model);
+    useEffect(() => {
+        if (videoCapabilities?.videoProvider !== "fixed-video" || !videoCapabilities.available) return;
+        const next = resolveFixedVideoSettings(videoConfig, videoCapabilities);
+        for (const key of ["vquality", "size", "videoSeconds", "videoGenerateAudio"] as const) {
+            if (next[key] !== videoConfig[key]) updateVideoConfig(key, next[key]);
+        }
+    }, [videoCapabilities, videoConfig, updateVideoConfig]);
     const canGenerate = (Boolean(prompt.trim() || videoConfig.videoWorkflowRef) || (autodl && autodlCapabilities?.promptRequired === false)) && !videoCapabilityError(videoCapabilities, videoConfig) && !videoInputError(videoCapabilities, { references, firstFrame, lastFrame, videoReferences, audioReferences }, videoConfig.videoGenerateAudio === "true");
     const pendingCount = results.filter((item) => item.status === "pending").length;
     const klingWorkbench = videoConfig.videoWorkflowRef ? null : resolveKlingWorkbenchConfig(videoConfig, model);
@@ -425,7 +432,7 @@ function VideoGenerationPage() {
                 else if (file.type.startsWith("video/")) selection.videoReferences.push(item);
                 else selection.audioReferences.push(item);
             });
-            const error = videoInputError(videoCapabilities, selection, videoConfig.videoGenerateAudio === "true");
+            const error = videoInputError(videoCapabilities, selection, videoConfig.videoGenerateAudio === "true", false);
             if (error) throw new Error(error);
             const nextImages: ReferenceImage[] = [], nextVideos: ReferenceVideo[] = [], nextAudios: ReferenceAudio[] = [];
             for (const [index, file] of files.entries()) {
@@ -851,6 +858,9 @@ function VideoGenerationPage() {
             if (useUserStore.getState().token !== submissionToken) {
                 message.warning("登录状态已变化，请重新打开创作台。");
                 return;
+            }
+            if (capabilities.videoProvider === "fixed-video") {
+                snapshot = { ...snapshot, config: { ...snapshot.config, ...resolveFixedVideoSettings(snapshot.config, capabilities) } };
             }
             const validationError = videoCapabilityError(capabilities, snapshot.config) || videoInputError(capabilities, snapshot, snapshot.config.videoGenerateAudio === "true");
             if (validationError) {
@@ -3531,6 +3541,7 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
     const videoChannelId = resolveVideoChannelId(config, model, config.videoChannelId, config.activeChannelId);
     config = { ...config, videoChannelId: videoChannelId || config.videoChannelId, activeChannelId: videoChannelId || config.activeChannelId };
     const seedance = isSeedanceVideoConfig({ ...config, model });
+    const fixedPrice = config.publicChannels.some(channel => channel.id === videoChannelId && channel.videoProvider === "fixed-video");
     const klingV26 = isAPIMartKlingV26Config(config, model);
     const apimartKlingV3 = isAPIMartKlingV3Config(config, model);
     const kieKlingV3 = isKIEKlingV3Config(config, model);
@@ -3544,7 +3555,7 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
         videoModel: model,
         videoChannelId,
         activeChannelId: videoChannelId,
-        size: kling ? normalizeKlingV26Ratio(config.size) : seedance ? normalizeSeedanceRatio(config.size) : normalizeVideoSize(config.size),
+        size: fixedPrice ? config.size : kling ? normalizeKlingV26Ratio(config.size) : seedance ? normalizeSeedanceRatio(config.size) : normalizeVideoSize(config.size),
         videoSeconds: Number.isInteger(Number(config.videoSeconds)) ? String(Number(config.videoSeconds)) : String(config.videoSeconds || "").trim(),
         videoMode,
         videoNegativePrompt: kieKlingV3 ? "" : config.videoNegativePrompt || "",
@@ -3560,12 +3571,12 @@ function buildVideoConfig(config: AiConfig, model: string): AiConfig {
 }
 
 function videoCapabilityError(capabilities: MeteorCapabilities | undefined, config: AiConfig) {
-    if (!capabilities?.available || !capabilities.duration) return "所选视频模型暂不可用，请选择其他模型或稍后重试。";
+    if (!capabilities?.available || !capabilities.duration && !capabilities.fixedDuration) return capabilities?.notice || "所选视频模型暂不可用，请选择其他模型或稍后重试。";
     const resolutions = capabilities.resolutions.map((value) => normalizeResolution(value).toLowerCase());
     if (!resolutions.includes(normalizeResolution(config.vquality).toLowerCase())) return "当前清晰度不可用，请重新选择。";
     const seconds = Number(config.videoSeconds);
     const bounds = capabilities.duration;
-    if (!Number.isInteger(seconds) || seconds < bounds.min || seconds > bounds.max || (bounds.values?.length && !bounds.values.includes(seconds))) return `当前模型不支持所选时长，请在 ${bounds.min}–${bounds.max} 秒内重新选择。`;
+    if (bounds && (!Number.isInteger(seconds) || seconds < bounds.min || seconds > bounds.max || (bounds.values?.length && !bounds.values.includes(seconds)))) return `当前模型不支持所选时长，请在 ${bounds.min}–${bounds.max} 秒内重新选择。`;
     const supportsAudio = capabilities.supportsAudio ?? capabilities.scenarios.some((scenario) => scenario.audio);
     if (config.videoGenerateAudio === "true" && !supportsAudio) return "当前模型不支持音频生成，请关闭音频后再试。";
     return "";

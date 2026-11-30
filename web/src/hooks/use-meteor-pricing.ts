@@ -40,9 +40,11 @@ export function useMeteorQuote(input: MeteorQuoteInput, enabled = true) {
 }
 
 export function useMeteorPricing(config: AiConfig, kind: PricingKind, options: PricingSelection & { enabled?: boolean } = {}) {
-    const input = pricingInputFromConfig(config, kind, options);
-    const capabilities = useMeteorCapabilities({ kind, model: input.model, channelId: input.channelId }, options.enabled !== false);
-    const quote = useMeteorQuote(input, options.enabled !== false);
+    const { model, channelId } = pricingInputFromConfig(config, kind, options);
+    const capabilities = useMeteorCapabilities({ kind, model, channelId }, options.enabled !== false);
+    const input = pricingInputFromConfig(config, kind, options, capabilities.data);
+    const needsCapabilities = kind === "video" && config.publicChannels.find(channel => channel.id === channelId)?.videoProvider === "fixed-video";
+    const quote = useMeteorQuote(input, options.enabled !== false && (!needsCapabilities || capabilities.data?.available === true));
     return { input, capabilities, quote };
 }
 

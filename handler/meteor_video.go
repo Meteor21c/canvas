@@ -20,11 +20,7 @@ import (
 	"github.com/tigerowo/infinite-canvas/service"
 )
 
-func meteorVideoBody(raw []byte) ([]byte, error) {
-	var input map[string]any
-	if json.Unmarshal(raw, &input) != nil || input == nil {
-		return nil, errors.New("视频请求必须是JSON")
-	}
+func meteorVideoBody(input map[string]any, cap service.MeteorCapabilities) (map[string]any, error) {
 	if err := meteorValidateValues(input, 1); err != nil {
 		return nil, err
 	}
@@ -79,6 +75,9 @@ func meteorVideoBody(raw []byte) ([]byte, error) {
 	}
 	if out["resolution"] == "" {
 		out["resolution"] = "720p"
+		if cap.VideoProvider == service.MeteorFixedVideoProvider && len(cap.Resolutions) > 0 {
+			out["resolution"] = cap.Resolutions[0]
+		}
 	}
 	if out["aspect_ratio"], err = textAlias("aspect_ratio", "ratio"); err != nil {
 		return nil, err
@@ -107,7 +106,9 @@ func meteorVideoBody(raw []byte) ([]byte, error) {
 	if err != nil || duration != float64(int(duration)) {
 		return nil, errors.New("视频时长须为整数秒")
 	}
-	out["duration"] = int(duration)
+	if !cap.FixedDuration {
+		out["duration"] = int(duration)
+	}
 
 	if input["audio"] != nil && input["generate_audio"] != nil {
 		left, ok1 := input["audio"].(bool)
@@ -192,15 +193,15 @@ func meteorVideoBody(raw []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if len(refs)+meteorReferenceCount(first)+meteorReferenceCount(last) > 10 {
-		return nil, errors.New("视频参考素材最多10个")
+	maxReferences := 10
+	if cap.VideoProvider == service.MeteorFixedVideoProvider && cap.VideoInput != nil {
+		maxReferences = cap.VideoInput.ReferenceLimits.Total
+	}
+	if len(refs)+meteorReferenceCount(first)+meteorReferenceCount(last) > maxReferences {
+		return nil, fmt.Errorf("视频参考素材最多%d个", maxReferences)
 	}
 	if readStringPath(out, "model") == "doubao-seedance-2.5" && first != "" && out["aspect_ratio"] == "" {
 		out["aspect_ratio"] = "adaptive"
-	}
-	materials := service.MeteorVideoMaterials{Model: readStringPath(out, "model"), Prompt: readStringPath(out, "prompt"), AspectRatio: readStringPath(out, "aspect_ratio"), Audio: audio.(bool), FirstFrame: first, LastFrame: last, References: refs}
-	if err = service.MeteorValidateVideoInput(materials); err != nil {
-		return nil, err
 	}
 	if len(refs) > 0 {
 		out["reference_images"] = refs
@@ -212,10 +213,10 @@ func meteorVideoBody(raw []byte) ([]byte, error) {
 		out["end_image_url"] = last
 	}
 	out["watermark"] = false
-	return json.Marshal(out)
+	return out, nil
 }
 
-func meteorPrepareVideoBody(ctx context.Context, input map[string]any) ([]byte, error) {
+func meteorPrepareVideoBody(ctx context.Context, input map[string]any, cap service.MeteorCapabilities) ([]byte, error) {
 	if readStringPath(input, "model") == "tencent-mps-superres" {
 		frameRate, _ := strconv.Atoi(toMeteorString(input["frameRate"]))
 		url, duration, err := service.MeteorPrepareEnhancementSource(ctx, readStringPath(input, "url"), frameRate)
@@ -225,20 +226,19 @@ func meteorPrepareVideoBody(ctx context.Context, input map[string]any) ([]byte, 
 		input["url"], input["sourceDurationSeconds"] = url, duration
 		return json.Marshal(input)
 	}
-	refs := []string{}
-	if values, ok := input["reference_images"].([]any); ok {
-		for _, entry := range values {
-			value, ok := entry.(string)
-			if !ok {
-				return nil, errors.New("参考素材地址无效")
-			}
-			refs = append(refs, value)
-		}
-	}
+	refs, _ := input["reference_images"].([]string)
 	audio, _ := input["audio"].(bool)
-	materials, err := service.MeteorPrepareVideoMaterials(ctx, service.MeteorVideoMaterials{Model: readStringPath(input, "model"), Prompt: readStringPath(input, "prompt"), AspectRatio: readStringPath(input, "aspect_ratio"), Audio: audio, FirstFrame: readStringPath(input, "start_image_url"), LastFrame: readStringPath(input, "end_image_url"), References: refs})
+	materials := service.MeteorVideoMaterials{Model: readStringPath(input, "model"), Prompt: readStringPath(input, "prompt"), AspectRatio: readStringPath(input, "aspect_ratio"), Audio: audio, FirstFrame: readStringPath(input, "start_image_url"), LastFrame: readStringPath(input, "end_image_url"), References: refs}
+	if cap.VideoProvider == service.MeteorFixedVideoProvider {
+		materials.InputPolicy = cap.VideoInput
+		materials.AspectRatios = cap.AspectRatios
+	}
+	materials, err := service.MeteorPrepareVideoMaterials(ctx, materials)
 	if err != nil {
 		return nil, err
+	}
+	if cap.VideoProvider == service.MeteorFixedVideoProvider {
+		return meteorHajimiVideoBody(input, materials)
 	}
 	if len(materials.References) > 0 {
 		input["reference_images"] = materials.References
@@ -256,7 +256,44 @@ func meteorPrepareVideoBody(ctx context.Context, input map[string]any) ([]byte, 
 	return json.Marshal(input)
 }
 
-func meteorEnhancementBody(input map[string]any) ([]byte, error) {
+func meteorHajimiVideoBody(input map[string]any, materials service.MeteorVideoMaterials) ([]byte, error) {
+	body := map[string]any{"model": materials.Model, "prompt": materials.Prompt}
+	if duration, ok := input["duration"]; ok {
+		body["seconds"] = duration
+	}
+	if resolution := readStringPath(input, "resolution"); resolution != "" && !strings.EqualFold(resolution, "auto") {
+		body["resolution"] = resolution
+	}
+	if materials.AspectRatio != "" {
+		body["aspect_ratio"] = materials.AspectRatio
+	}
+	type reference struct {
+		Kind string `json:"kind"`
+		Data string `json:"data"`
+	}
+	refs := make([]reference, 0, len(materials.References))
+	for _, item := range materials.References {
+		kind := service.MeteorReferenceType(item)
+		address := item
+		if kind != "image" {
+			address = strings.TrimPrefix(item, kind+":")
+		}
+		if materials.Model == "sd2.5pp" {
+			refs = append(refs, reference{Kind: kind, Data: address})
+			continue
+		}
+		field := kind + "s"
+		values, _ := body[field].([]string)
+		body[field] = append(values, address)
+	}
+	if materials.Model == "sd2.5pp" {
+		body["mode"] = "omni_reference"
+		body["references"] = refs
+	}
+	return json.Marshal(body)
+}
+
+func meteorEnhancementBody(input map[string]any) (map[string]any, error) {
 	allowed := map[string]bool{"model": true, "url": true, "resolution": true, "frameRate": true, "sourceDurationSeconds": true}
 	for field := range input {
 		if !allowed[field] {
@@ -280,7 +317,7 @@ func meteorEnhancementBody(input map[string]any) ([]byte, error) {
 		return nil, errors.New("帧率档位须为30、60或120")
 	}
 	// Duration is re-probed from the owned source before submission.
-	return json.Marshal(map[string]any{"model": "tencent-mps-superres", "url": strings.TrimSpace(source), "resolution": resolution, "frameRate": frameRate})
+	return map[string]any{"model": "tencent-mps-superres", "url": strings.TrimSpace(source), "resolution": resolution, "frameRate": frameRate}, nil
 }
 
 func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
@@ -304,15 +341,23 @@ func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
 		FailWithStatus(w, 413, "视频请求不能超过16 MiB")
 		return
 	}
-	body, err := meteorVideoBody(raw)
+	var input map[string]any
+	if json.Unmarshal(raw, &input) != nil || input == nil {
+		FailWithStatus(w, 400, "视频请求必须是JSON")
+		return
+	}
+	modelName := readStringPath(input, "model")
+	channel, err := service.MeteorSelectChannel(user.ID, modelName, r.Header.Get("X-Model-Channel-ID"))
 	if err != nil {
 		FailWithStatus(w, 400, err.Error())
 		return
 	}
-	var input map[string]any
-	_ = json.Unmarshal(body, &input)
-	modelName := readStringPath(input, "model")
-	channel, err := service.MeteorSelectChannel(user.ID, modelName, r.Header.Get("X-Model-Channel-ID"))
+	cap, err := service.MeteorMediaCapabilities(r.Context(), user.ID, "video", channel.ID, modelName)
+	if err != nil {
+		FailWithStatus(w, 400, err.Error())
+		return
+	}
+	input, err = meteorVideoBody(input, cap)
 	if err != nil {
 		FailWithStatus(w, 400, err.Error())
 		return
@@ -321,11 +366,12 @@ func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
 	audio, _ := input["audio"].(bool)
 	inputVideo := meteorVideoReference(input["reference_images"]) || meteorVideoReference(input["start_image_url"]) || meteorVideoReference(input["end_image_url"])
 	frameRate, _ := strconv.Atoi(toMeteorString(input["frameRate"]))
-	if err := service.ValidateMeteorVideoParameters(r.Context(), user.ID, service.MeteorQuoteInput{Kind: "video", Model: modelName, ChannelID: channel.ID, Duration: duration, Resolution: readStringPath(input, "resolution"), Audio: audio, InputVideo: inputVideo, FrameRate: frameRate}); err != nil {
+	resolution := readStringPath(input, "resolution")
+	if err := service.ValidateMeteorVideoCapability(cap, service.MeteorQuoteInput{Kind: "video", Model: modelName, ChannelID: channel.ID, Duration: duration, Resolution: resolution, Audio: audio, InputVideo: inputVideo, FrameRate: frameRate}); err != nil {
 		FailWithStatus(w, 400, err.Error())
 		return
 	}
-	body, err = meteorPrepareVideoBody(r.Context(), input)
+	body, err := meteorPrepareVideoBody(r.Context(), input, cap)
 	if err != nil {
 		FailWithStatus(w, 400, err.Error())
 		return
@@ -339,7 +385,10 @@ func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
 		OK(w, map[string]any{"id": id, "object": "video", "status": "result_expired", "error": map[string]string{"message": "原结果已清理，此编号不会自动重发；请查看主站记录。"}})
 		return
 	}
-	task, err := service.CreateVideoTask(service.VideoTaskCreateInput{UserID: user.ID, UserDisplayName: user.DisplayName, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Source: readVideoTaskSource(r), SourceID: readVideoTaskSourceID(r), ClientTaskID: id, Status: "submission_unknown", Seconds: readStringPath(input, "duration"), Size: readStringPath(input, "resolution"), RequestBody: summarizeAIRequest(body, "application/json")})
+	if strings.EqualFold(resolution, "auto") {
+		resolution = ""
+	}
+	task, err := service.CreateVideoTask(service.VideoTaskCreateInput{UserID: user.ID, UserDisplayName: user.DisplayName, Model: modelName, ChannelID: channel.ID, ChannelName: channel.Name, Source: readVideoTaskSource(r), SourceID: readVideoTaskSourceID(r), ClientTaskID: id, Status: "submission_unknown", Seconds: readStringPath(input, "duration"), Size: resolution, RequestBody: summarizeAIRequest(body, "application/json")})
 	if err != nil {
 		Fail(w, "任务保存失败，请勿重复提交")
 		return
@@ -361,7 +410,7 @@ func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
 	request.Header.Set("Content-Type", "application/json")
 	service.SetModelChannelAuthHeader(request, channel)
 	payload, status, err := doAIRequest(request, channel)
-	if err != nil {
+	if err != nil || cap.VideoProvider == service.MeteorFixedVideoProvider && meteorVideoSubmissionUnconfirmed(status, payload) {
 		task.ErrorDetail = "无法确认上游是否接受原请求，已保留任务且不会自动重发，请检查主站记录。"
 		_, _ = repository.SaveVideoTask(task)
 		OK(w, service.VideoTaskResponse(task))
@@ -397,7 +446,23 @@ func meteorCreateVideo(w http.ResponseWriter, r *http.Request) {
 	OK(w, service.VideoTaskResponse(task))
 }
 
+func meteorVideoSubmissionUnconfirmed(status int, payload []byte) bool {
+	if status != http.StatusBadGateway {
+		return false
+	}
+	var result map[string]any
+	return json.Unmarshal(payload, &result) == nil && readStringPath(result, "error.type") == "video_submission_unconfirmed"
+}
+
 func meteorVideoReference(value any) bool {
+	if entries, ok := value.([]string); ok {
+		for _, entry := range entries {
+			if meteorVideoReference(entry) {
+				return true
+			}
+		}
+		return false
+	}
 	if entries, ok := value.([]any); ok {
 		for _, entry := range entries {
 			if meteorVideoReference(entry) {
@@ -441,7 +506,11 @@ func meteorPollVideo(ctx context.Context, task model.VideoTask) (service.VideoTa
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, channel.BaseURL+"/v1/videos/generations/"+url.PathEscape(id), nil)
+	pollPath := "/v1/videos/generations/"
+	if channel.VideoProvider == service.MeteorFixedVideoProvider {
+		pollPath = "/v1/videos/"
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, channel.BaseURL+pollPath+url.PathEscape(id), nil)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}

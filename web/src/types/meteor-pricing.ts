@@ -31,9 +31,11 @@ export type MeteorCapabilities = {
     maxBatch: number;
     maxReferences: number;
     forcedProtocol: "images" | "sub2api";
+    videoProvider?: string;
     watermark: boolean;
     resolutions: string[];
     duration?: { min: number; max: number; values?: number[] };
+    fixedDuration?: boolean;
     supportsAudio?: boolean;
     aspectRatios?: string[];
     scenarios: PricingScenario[];
@@ -51,6 +53,7 @@ export type MeteorUploadPolicy = {
 export type MeteorVideoInputPolicy = {
     modes: string[]; referenceTypes: string[]; firstFrame: boolean; lastFrame: boolean;
     lastFrameRequiresFirst: boolean; framesWithReferences: boolean;
+    requiresVisualReference?: boolean;
     audioOnlyReferences: boolean; referenceVideoWithGeneratedAudio: boolean;
     referenceDuration?: { min: number; max: number };
     referenceLimits: { images: number; videos: number; audios: number; total: number };

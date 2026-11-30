@@ -33,6 +33,7 @@ type ModelChannel struct {
 	WorkflowDir  string          `json:"workflowDir,omitempty"`
 	Workflows    []WorkflowEntry `json:"workflows,omitempty"`
 
+	VideoProvider        string            `json:"-"`
 	ModelCapabilities    map[string]string `json:"modelCapabilities,omitempty"`
 	ParameterTranslation string            `json:"parameterTranslation,omitempty"`
 }
@@ -133,6 +134,7 @@ type PublicModelChannelInfo struct {
 	Workflows                  []WorkflowSummary `json:"workflows,omitempty"`
 
 	ModelCapabilities map[string]string `json:"modelCapabilities,omitempty"`
+	VideoProvider     string            `json:"videoProvider,omitempty"`
 }
 
 // PublicSetting 公开配置。

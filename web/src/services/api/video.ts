@@ -22,7 +22,8 @@ import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { fetchMeteorCapabilities } from "./meteor-pricing";
 import { pricingInputFromConfig } from "@/lib/meteor-pricing";
-import { videoInputError } from "@/lib/meteor-video-input";
+import { resolveFixedVideoSettings, videoInputError } from "@/lib/meteor-video-input";
+import type { MeteorCapabilities } from "@/types/meteor-pricing";
 
 export type VideoResponse = { can_cancel?: boolean; parameter_translation?: boolean; translationSnapshot?: LocalVideoTranslationSnapshot; id: string; task_id?: string; video_id?: string; source_id?: string; sourceId?: string; channelId?: string; userChannelId?: string; channelName?: string; workflowRef?: string; channel_id?: string; user_channel_id?: string; channel_name?: string; status?: string; video_url?: string; url?: string; storageKey?: string; progress?: number; error?: { message?: string }; size?: string; seconds?: string; model?: string; created_at?: string | number; createdAt?: string | number; started_at?: string | number; startedAt?: string | number; request_body?: string };
 type ApiVideoEnvelope = { code: number; data?: VideoResponse | VideoResponse[] | null; msg?: string; message?: string };
@@ -123,16 +124,17 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
     const model = config.model || config.videoModel;
     const systemPrompt = (config.systemPrompts.video || config.systemPrompt).trim();
     const normalizedInput = normalizeVideoReferenceInput(references);
+    let capabilities: MeteorCapabilities | undefined;
     if (usesAccountProxy(config)) {
         const pricing = pricingInputFromConfig(config, "video", { model });
-        const caps = await fetchMeteorCapabilities({ kind: "video", model, channelId: pricing.channelId }, useUserStore.getState().token || "");
-        if (!caps.available) throw new VideoRequestError("当前模型暂不可用，请重新选择模型");
-        const error = videoInputError(caps, normalizedInput, boolConfig(config.videoGenerateAudio, false));
+        capabilities = await fetchMeteorCapabilities({ kind: "video", model, channelId: pricing.channelId }, useUserStore.getState().token || "");
+        if (!capabilities.available) throw new VideoRequestError(capabilities.notice || "当前模型暂不可用，请重新选择模型");
+        const error = videoInputError(capabilities, normalizedInput, boolConfig(config.videoGenerateAudio, false));
         if (error) throw new VideoRequestError(error);
     }
     const translation = await findParameterTranslation({...config,model});
     if (translation) return createTranslatedVideoTask({...config,model},translation,systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt,normalizedInput,normalizeVideoTaskCreateOptions(options),onProgress);
-    const body = await createVideoRequestBody(config, model, systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt, normalizedInput);
+    const body = await createVideoRequestBody(config, model, systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt, normalizedInput, capabilities);
     const startedAt = Date.now();
     try {
         const createOptions = normalizeVideoTaskCreateOptions(options);
@@ -405,7 +407,7 @@ async function createAgnesVideoV25RequestBody(config: AiConfig, model: string, p
     return body;
 }
 
-export async function createVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>) {
+export async function createVideoRequestBody(config: AiConfig, model: string, prompt: string, input: Required<VideoReferenceInput>, capabilities?: MeteorCapabilities) {
     if (videoChannelProtocol(config, model) === "sub2api") {
         const imageReference = async (reference: ReferenceImage) => {
             if (reference.storageKey?.startsWith("server:")) {
@@ -440,6 +442,16 @@ export async function createVideoRequestBody(config: AiConfig, model: string, pr
             Promise.all(input.audioReferences.map(mediaReference)),
         ]);
         const references = [...images, ...videos.map(url => `video:${url}`), ...audios.map(url => `audio:${url}`)];
+        if (capabilities?.videoProvider === "fixed-video") {
+            const settings = resolveFixedVideoSettings(config, capabilities);
+            return {
+                model, prompt,
+                ...(capabilities.fixedDuration ? {} : { duration: Number(settings.videoSeconds) }),
+                ...(settings.vquality === "auto" ? {} : { resolution: settings.vquality }),
+                ...(settings.size === "auto" ? {} : { aspect_ratio: settings.size }),
+                ...(references.length ? { reference_images: references } : {}),
+            };
+        }
         return {
             model, prompt,
             duration: Number(config.videoSeconds),

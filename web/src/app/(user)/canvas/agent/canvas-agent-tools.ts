@@ -165,7 +165,7 @@ export const CANVAS_AGENT_TOOLS: CanvasAgentToolDefinition[] = [
             title: STRING,
             sourceNodeIds: STRING_ARRAY,
             size: STRING,
-            seconds: { type: "integer", minimum: 1, description: "本次视频任务的总时长（秒），不是每个内部镜头的时长。按 videoDuration 的合法范围或离散值填写已确认时长；仅省略时使用当前 videoSeconds 默认值。" },
+            seconds: { type: "integer", minimum: 1, description: "本次视频任务的总时长（秒）。按 videoDuration 的合法范围或离散值填写已确认时长。省略时使用当前 videoSeconds；videoFixedDuration 为 true 时必须省略。" },
             generateAudio: { type: "boolean" },
         },
         ["prompt", "sourceNodeIds"],

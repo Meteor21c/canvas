@@ -37,7 +37,7 @@ import { GROUP_PADDING, findContainingGroupId, findGroupDropTarget, getNodeBound
 import { App, Button, Dropdown, Modal, Slider } from "antd";
 import { supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { fetchMeteorCapabilities } from "@/services/api/meteor-pricing";
-import { assertReferenceFileSize } from "@/lib/meteor-video-input";
+import { assertReferenceFileSize, resolveFixedVideoSettings } from "@/lib/meteor-video-input";
 import { isMimoVoiceCloneModel } from "@/lib/mimo-tts";
 import { isAutoDLConfig } from "@/lib/autodl";
 import { isGlmTtsModel } from "@/lib/audio-generation";
@@ -2520,7 +2520,7 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
         const capabilities = await fetchMeteorCapabilities({ kind, channelId, model: config.model }, token);
         const policy = capabilities.videoInput;
         const frames = Number(Boolean(policy?.firstFrame)) + Number(Boolean(policy?.lastFrame));
-        return Math.min(10, policy ? Math.max(policy.referenceLimits.images, frames) : capabilities.maxReferences);
+        return policy ? Math.max(policy.referenceLimits.images, frames) : capabilities.maxReferences;
     }, [effectiveConfig]);
 
     const startNodeReferenceSelection = useCallback((nodeId: string, allowedKinds?: CanvasResourceKind[]) => {
@@ -3920,6 +3920,8 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         kind: "video", model: videoModel,
                         channelId: agentEffectiveConfig.videoChannelId || agentEffectiveConfig.activeChannelId,
                     }, useUserStore.getState().token || "").catch(() => null) : null;
+                    const videoSettings = videoCapabilities?.videoProvider === "fixed-video" && videoCapabilities.available
+                        ? resolveFixedVideoSettings({ ...agentEffectiveConfig, size: agentEffectiveConfig.videoSize }, videoCapabilities) : null;
                     const audioModel = agentEffectiveConfig.audioModel;
                     const audioConfig = { ...agentEffectiveConfig, model: audioModel, activeChannelId: agentEffectiveConfig.audioChannelId || agentEffectiveConfig.activeChannelId };
                     const grokTts = isGrok2APITtsConfig(audioConfig, audioModel);
@@ -3934,14 +3936,15 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         imageQuality: agentEffectiveConfig.quality,
                         imageResolution: agentEffectiveConfig.imageResolution,
                         imageSize: agentEffectiveConfig.size,
-                        videoQuality: agentEffectiveConfig.vquality,
-                        videoSize: agentEffectiveConfig.videoSize,
+                        videoQuality: videoSettings?.vquality ?? agentEffectiveConfig.vquality,
+                        videoSize: videoSettings?.size ?? agentEffectiveConfig.videoSize,
                         autoGenerateMedia: resolvedAgentConfig.autoGenerateMedia,
                         imageCount: 1,
-                        videoSeconds: agentEffectiveConfig.videoSeconds,
-                        videoGenerateAudio: agentEffectiveConfig.videoGenerateAudio,
+                        videoSeconds: videoSettings?.videoSeconds ?? agentEffectiveConfig.videoSeconds,
+                        videoGenerateAudio: videoSettings?.videoGenerateAudio ?? agentEffectiveConfig.videoGenerateAudio,
                         videoSupportsAudio: videoCapabilities?.supportsAudio ?? videoCapabilities?.scenarios.some(scenario => scenario.audio) ?? false,
                         videoDuration: videoCapabilities?.duration || null,
+                        videoFixedDuration: videoCapabilities?.fixedDuration === true,
                         videoResolutions: videoCapabilities?.resolutions || [],
                         audioVoice: isGeminiTtsModel(audioModel) && isGeminiConfig(audioConfig, audioModel) ? agentEffectiveConfig.geminiTtsVoice : isGlmTtsModel(audioModel) ? agentEffectiveConfig.glmTtsVoice : grokTts ? agentEffectiveConfig.grokTtsVoice : agentEffectiveConfig.audioVoice,
                         audioLanguage: grokTts ? agentEffectiveConfig.grokTtsLanguage : "",
@@ -4165,25 +4168,31 @@ function InfiniteCanvasPage({ projectId }: { projectId: string }) {
                         metadata.count = count;
                     }
                     if (mode === "video") {
-                        metadata.vquality = generationConfig.vquality;
-                        const seconds = typeof args.seconds === "number" ? args.seconds : Number(generationConfig.videoSeconds);
                         const capabilities = await fetchMeteorCapabilities({
                             kind: "video", model: generationConfig.model,
                             channelId: generationConfig.videoChannelId || generationConfig.activeChannelId,
                         }, useUserStore.getState().token || "");
                         const bounds = capabilities.duration;
-                        if (!capabilities.available || !bounds) return { ok: false, code: "model_unavailable", message: "当前视频模型暂不可用" };
-                        if (!Number.isInteger(seconds) || seconds < bounds.min || seconds > bounds.max || (bounds.values?.length && !bounds.values.includes(seconds))) {
+                        if (!capabilities.available || !bounds && !capabilities.fixedDuration) return { ok: false, code: "model_unavailable", message: capabilities.notice || "当前视频模型暂不可用" };
+                        const settings = capabilities.videoProvider === "fixed-video" ? resolveFixedVideoSettings({ ...generationConfig, size: metadata.size || generationConfig.size }, capabilities) : generationConfig;
+                        const seconds = typeof args.seconds === "number" ? args.seconds : Number(settings.videoSeconds);
+                        if (capabilities.fixedDuration && typeof args.seconds === "number") return { ok: false, code: "fixed_duration", message: "当前模型时长固定，请省略 seconds" };
+                        if (bounds && (!Number.isInteger(seconds) || seconds < bounds.min || seconds > bounds.max || (bounds.values?.length && !bounds.values.includes(seconds)))) {
                             return { ok: false, code: "unsupported_duration", message: bounds.values?.length ? `可选时长：${bounds.values.join("、")} 秒` : `时长须为 ${bounds.min}–${bounds.max} 秒`, supported: bounds };
                         }
-                        if (!capabilities.resolutions.some(value => normalizeVideoResolutionValue(value).toLowerCase() === normalizeVideoResolutionValue(generationConfig.vquality).toLowerCase())) {
+                        if (!capabilities.resolutions.some(value => normalizeVideoResolutionValue(value).toLowerCase() === normalizeVideoResolutionValue(settings.vquality).toLowerCase())) {
                             return { ok: false, code: "unsupported_resolution", message: "请选择当前模型支持的清晰度", supported: capabilities.resolutions };
                         }
-                        const generateAudio = typeof args.generateAudio === "boolean" ? args.generateAudio : generationConfig.videoGenerateAudio === "true";
+                        const generateAudio = typeof args.generateAudio === "boolean" ? args.generateAudio : settings.videoGenerateAudio === "true";
                         if (generateAudio && !(capabilities.supportsAudio ?? capabilities.scenarios.some(scenario => scenario.audio))) {
                             return { ok: false, code: "video_audio_not_supported", message: "当前视频模型不支持原生声音" };
                         }
-                        metadata.seconds = String(seconds);
+                        if (capabilities.videoInput?.requiresVisualReference && !sourceNodes.some(node => isCanvasImageNodeType(node.type) || node.type === CanvasNodeType.Video)) {
+                            return { ok: false, code: "video_reference_required", message: "至少添加一张参考图或一段参考视频" };
+                        }
+                        if (capabilities.videoProvider === "fixed-video") metadata.size = settings.size;
+                        metadata.vquality = settings.vquality;
+                        metadata.seconds = capabilities.fixedDuration ? "0" : String(seconds);
                         metadata.generateAudio = String(generateAudio);
                     }
                     if (mode === "audio") {

@@ -6,7 +6,7 @@ import (
 )
 
 func TestMeteorEnhancementCanonicalBody(t *testing.T) {
-	body, err := meteorVideoBody([]byte(`{"model":"tencent-mps-superres","url":"https://example.com/source.mp4","resolution":"2K","frameRate":60,"sourceDurationSeconds":99}`))
+	body, err := testMeteorVideoBody(t, `{"model":"tencent-mps-superres","url":"https://example.com/source.mp4","resolution":"2K","frameRate":60,"sourceDurationSeconds":99}`)
 	var accepted map[string]any
 	_ = json.Unmarshal(body, &accepted)
 	if err != nil || accepted["url"] != "https://example.com/source.mp4" || accepted["frameRate"] != float64(60) || accepted["resolution"] != "2k" {
@@ -23,7 +23,7 @@ func TestMeteorEnhancementCanonicalBody(t *testing.T) {
 		`{"model":"tencent-mps-superres","url":"https://example.com/source.mp4","resolution":"8K","frameRate":120}`,
 		`{"model":"tencent-mps-superres","resolution":"720p","frameRate":30}`,
 	} {
-		if _, err := meteorVideoBody([]byte(raw)); err == nil {
+		if _, err := testMeteorVideoBody(t, raw); err == nil {
 			t.Fatal("invalid enhancement accepted", raw)
 		}
 	}

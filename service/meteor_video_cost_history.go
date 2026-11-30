@@ -77,7 +77,13 @@ func MeteorVideoCostHistory(ctx context.Context, userID, channelID, modelName st
 		if row.SceneName != "无视频参考" && row.SceneName != "含视频参考" && row.SceneName != "视频增强" {
 			row.SceneName = "视频生成"
 		}
-		if !meteorVideoResolutionAllowed(modelName, row.Resolution) {
+		validResolution := meteorVideoResolutionAllowed(modelName, row.Resolution)
+		imageLimit := 10
+		if channel.VideoProvider == MeteorFixedVideoProvider {
+			validResolution = meteorValidResolution(row.Resolution)
+			imageLimit = 30
+		}
+		if !validResolution {
 			row.Resolution = ""
 		}
 		switch row.AspectRatio {
@@ -88,7 +94,7 @@ func MeteorVideoCostHistory(ctx context.Context, userID, channelID, modelName st
 		if row.FrameRate != 30 && row.FrameRate != 60 && row.FrameRate != 120 {
 			row.FrameRate = 0
 		}
-		if row.InputImageCount < 0 || row.InputImageCount > 10 {
+		if row.InputImageCount < 0 || row.InputImageCount > imageLimit {
 			row.InputImageCount = 0
 		}
 		if row.InputVideoSeconds < 0 || row.InputVideoSeconds > 86400 || math.IsNaN(row.InputVideoSeconds) || math.IsInf(row.InputVideoSeconds, 0) {

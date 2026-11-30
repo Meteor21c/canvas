@@ -193,6 +193,12 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 		return channels, nil
 	}
 	token := session.Token
+	previousVideo := make(map[string]model.ModelChannel)
+	for _, channel := range session.Channels {
+		if channel.Protocol == "sub2api" {
+			previousVideo[channel.ID] = channel
+		}
+	}
 	meteorSessions.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -230,6 +236,40 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 			if meteorGet(ctx, "/v1/models", key.Key, &models) != nil {
 				continue
 			}
+			id := "meteor-key-" + strconv.FormatInt(key.ID, 10)
+			scopedVideo, videoProvider := map[string]bool{}, ""
+			probeVideo := group.Platform == "grok"
+			for _, entry := range models {
+				probeVideo = probeVideo || meteorVideoCatalogCandidate(entry.ID)
+			}
+			if probeVideo {
+				probeCtx, finish := context.WithTimeout(ctx, 5*time.Second)
+				var catalog meteorVideoCatalog
+				// Ask for the scoped catalogue without a model, so overlapping names
+				// (such as MiniMax-H3) never determine which provider is used.
+				err := meteorRawMain(probeCtx, model.ModelChannel{BaseURL: base, APIKey: key.Key, Protocol: "sub2api"}, "/v1/videos/pricing?catalog=true", &catalog)
+				finish()
+				if err == nil {
+					switch {
+					case catalog.Provider == MeteorFixedVideoProvider:
+						videoProvider = MeteorFixedVideoProvider
+					case catalog.Provider == "scenario-video" || catalog.Source == "fzyinghe-marketplace-by-api-key":
+						videoProvider = "scenario-video"
+					}
+					for _, name := range catalog.AvailableModels {
+						scopedVideo[name] = true
+					}
+					for _, item := range catalog.Models {
+						scopedVideo[item.Model] = true
+					}
+				} else if previous := previousVideo[id+"-video"]; previous.GroupID == group.ID && previous.APIKey == key.Key {
+					// A price outage must not make an existing task's key disappear.
+					videoProvider = previous.VideoProvider
+					for _, name := range previous.Models {
+						scopedVideo[name] = true
+					}
+				}
+			}
 			imageModels, textModels, videoModels, geminiModels := []string{}, []string{}, []string{}, []string{}
 			for _, entry := range models {
 				name := strings.TrimSpace(entry.ID)
@@ -237,6 +277,10 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 					continue
 				}
 				lower := strings.ToLower(name)
+				if scopedVideo[name] {
+					videoModels = append(videoModels, name)
+					continue
+				}
 				if group.Platform == "gemini" || strings.Contains(lower, "gemini") {
 					if strings.Contains(lower, "veo") {
 						if meteorGroupAllowsVideo(group) {
@@ -247,8 +291,8 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 					}
 					continue
 				}
-				if strings.Contains(lower, "video") || strings.Contains(lower, "seedance") || strings.Contains(lower, "kling") || strings.Contains(lower, "veo") || strings.Contains(lower, "sora") || lower == "minimax-h3" || lower == "tencent-mps-superres" {
-					if meteorGroupAllowsVideo(group) {
+				if strings.Contains(lower, "video") || strings.Contains(lower, "seedance") || strings.Contains(lower, "kling") || strings.Contains(lower, "veo") || strings.Contains(lower, "sora") || meteorVideoCatalogCandidate(name) {
+					if videoProvider != MeteorFixedVideoProvider && (videoProvider != "scenario-video" || !meteorVideoCatalogCandidate(name)) && meteorGroupAllowsVideo(group) {
 						videoModels = append(videoModels, name)
 					}
 					continue
@@ -264,7 +308,6 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 				}
 				textModels = append(textModels, name)
 			}
-			id := "meteor-key-" + strconv.FormatInt(key.ID, 10)
 			name := firstNonEmpty(key.Name, group.Name, "流星 API")
 			makeChannel := func(suffix, protocol string, names []string, capability string) {
 				if len(names) == 0 {
@@ -275,7 +318,11 @@ func MeteorChannels(userID string, force bool) ([]model.ModelChannel, error) {
 					caps[name] = capability
 				}
 				channelGroups[id+suffix] = group.ID
-				channels = append(channels, model.ModelChannel{ID: id + suffix, Protocol: protocol, Name: name, GroupID: group.ID, GroupName: group.Name, BaseURL: base, APIKey: key.Key, Models: names, ModelCapabilities: caps, Weight: 1, Timeout: 600, Enabled: true})
+				channel := model.ModelChannel{ID: id + suffix, Protocol: protocol, Name: name, GroupID: group.ID, GroupName: group.Name, BaseURL: base, APIKey: key.Key, Models: names, ModelCapabilities: caps, Weight: 1, Timeout: 600, Enabled: true}
+				if protocol == "sub2api" {
+					channel.VideoProvider = videoProvider
+				}
+				channels = append(channels, channel)
 			}
 			makeChannel("", "openai", append(textModels, imageModels...), "")
 			if len(channels) > 0 {
@@ -356,7 +403,7 @@ func MeteorPublicChannels(userID string) ([]model.PublicModelChannelInfo, error)
 	}
 	public := []model.PublicModelChannelInfo{}
 	for _, channel := range channels {
-		public = append(public, model.PublicModelChannelInfo{ID: channel.ID, Protocol: channel.Protocol, Name: channel.Name, GroupID: channel.GroupID, GroupName: channel.GroupName, BaseURL: "", Models: channel.Models, ModelCapabilities: channel.ModelCapabilities, Weight: 1, Timeout: 600, Enabled: true})
+		public = append(public, model.PublicModelChannelInfo{ID: channel.ID, Protocol: channel.Protocol, Name: channel.Name, GroupID: channel.GroupID, GroupName: channel.GroupName, BaseURL: "", Models: channel.Models, ModelCapabilities: channel.ModelCapabilities, VideoProvider: channel.VideoProvider, Weight: 1, Timeout: 600, Enabled: true})
 	}
 	return public, nil
 }
@@ -409,6 +456,11 @@ func MeteorRedact(value string) string {
 		}
 	}
 	return value
+}
+
+func meteorVideoCatalogCandidate(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	return strings.Contains(name, "seedance") || name == "sd 933" || name == "sd2.5pp" || name == "kling-v3" || name == "kling-v3-omni" || name == "minimax-h3" || name == "tencent-mps-superres"
 }
 
 func meteorGroupAllowsVideo(group meteorGroup) bool {

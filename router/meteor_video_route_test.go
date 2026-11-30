@@ -2,7 +2,6 @@ package router_test
 
 import (
 	"context"
-	"github.com/gin-gonic/gin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/tigerowo/infinite-canvas/config"
 	"github.com/tigerowo/infinite-canvas/router"
@@ -36,6 +36,11 @@ func TestMeteorSignedVideoContentThroughRouter(t *testing.T) {
 			io.WriteString(w, `{"code":0,"data":{"total":1,"items":[{"id":9,"user_id":88117,"group_id":3,"status":"active","key":"fixture-route-key"}]}}`)
 		case "/v1/models":
 			io.WriteString(w, `{"data":[{"id":"doubao-seedance-2.0-mini"}]}`)
+		case "/v1/videos/pricing":
+			if r.Header.Get("Authorization") != "Bearer fixture-route-key" || r.URL.Query().Get("catalog") != "true" {
+				t.Error("video catalog was not scoped to the user's group key")
+			}
+			io.WriteString(w, `{"provider":"scenario-video","available_models":["doubao-seedance-2.0-mini"]}`)
 		case "/v1/videos/router-upstream-task/content":
 			if r.Header.Get("Authorization") != "Bearer fixture-route-key" {
 				t.Error("content lookup did not use server-side key")

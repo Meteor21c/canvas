@@ -9,6 +9,7 @@ import { useAutoDLWorkflow } from "@/hooks/use-autodl-workflow";
 import { isAutoDLConfig, normalizeAutoDLDuration } from "@/lib/autodl";
 import { boolConfig, isSeedanceFastOrMiniModel, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceDurationOptions, seedancePixelLabel, seedanceRatioOptions, seedanceResolutionOptions } from "@/lib/seedance-video";
 import { type CanvasTheme } from "@/lib/canvas-theme";
+import { resolveFixedVideoSettings } from "@/lib/meteor-video-input";
 import { COGVIDEOX3_DURATIONS, isCogVideoX3Model, modelKey, normalizeCogVideoX3Duration, supportsVideoAudioGeneration } from "@/lib/video-model-capabilities";
 import { grokVideoModeOptions, isAPIMartKlingV26Config, isAPIMartKlingV3Config, isKIEGrokVideoModel, isKIEKlingV3Config, klingV26DurationOptions, klingV26ModeOptions, klingV26RatioLabels, klingV26RatioOptions, klingV3DurationOptions, klingV3ModeOptions, normalizeKlingV26Duration, normalizeKlingV26Ratio, normalizeKlingV3Duration } from "@/services/api/protocols/kling-models";
 import { type AiConfig } from "@/stores/use-config-store";
@@ -48,13 +49,24 @@ type VideoSettingsPanelProps = {
 
 export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", visualOnly = false }: VideoSettingsPanelProps) {
     const model = modelName || config.model || config.videoModel;
-    const { data, isLoading, error } = useVideoCapabilities(config, model);
+    const { data, isLoading } = useVideoCapabilities(config, model);
+    const fixedPrice = data?.videoProvider === "fixed-video";
+    const available = data?.available && (data.duration || data.fixedDuration);
+    const selected = fixedPrice ? resolveFixedVideoSettings(config, data) : config;
     const resolutions = data?.available ? data.resolutions.map(value => normalizeVideoResolutionValue(value).toLowerCase()) : [];
-    const resolution = normalizeVideoResolutionValue(config.vquality).toLowerCase();
+    const resolution = normalizeVideoResolutionValue(selected.vquality).toLowerCase();
     const duration = data?.duration;
-    const aspectRatios = data?.aspectRatios?.length ? data.aspectRatios : ["16:9", "9:16", "1:1"];
+    const aspectRatios = fixedPrice ? data.aspectRatios || [] : data?.aspectRatios?.length ? data.aspectRatios : ["16:9", "9:16", "1:1"];
     useEffect(() => {
-        if (!data?.available || !duration) return;
+        if (!data?.available) return;
+        if (data.videoProvider === "fixed-video") {
+            const next = resolveFixedVideoSettings(config, data);
+            for (const key of ["vquality", "size", "videoSeconds", "videoGenerateAudio"] as const) {
+                if (next[key] !== config[key]) onConfigChange(key, next[key]);
+            }
+            return;
+        }
+        if (!duration) return;
         if (resolutions.length && !resolutions.includes(resolution)) {
             onConfigChange("vquality", resolutions[0]);
             onConfigChange("size", videoSizeForResolution(resolutions[0], config.size));
@@ -62,21 +74,22 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
         const seconds = boundVideoSeconds(config.videoSeconds, duration);
         if (String(seconds) !== config.videoSeconds) onConfigChange("videoSeconds", String(seconds));
         if (!data.supportsAudio && config.videoGenerateAudio === "true") onConfigChange("videoGenerateAudio", "false");
-    }, [data, config.videoSeconds, config.videoGenerateAudio, config.size, resolution, onConfigChange]);
+    }, [data, config.vquality, config.videoSeconds, config.videoGenerateAudio, config.size, resolution, onConfigChange]);
     return <ImageSettingsTheme theme={theme}>
         <div className={className} style={{ color: theme.node.text }} onMouseDown={event => event.stopPropagation()}>
             {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
-            {!data?.available || !duration ? <p className="text-sm opacity-65">{isLoading ? "正在读取可用参数…" : "该模型参数暂不可用"}</p> : <>
+            {!available ? <p className="text-sm opacity-65">{isLoading ? "正在读取可用参数…" : data?.notice || "该模型参数暂不可用"}</p> : <>
                 <SettingGroup title="清晰度" color={theme.node.muted}>
-                    <div className="flex flex-wrap gap-2">{resolutions.map(value => <OptionPill key={value} selected={resolution === value} theme={theme} onClick={() => { onConfigChange("vquality", value); onConfigChange("size", videoSizeForResolution(value, config.size)); }}>{videoResolutionLabel(value).toUpperCase()}</OptionPill>)}</div>
+                    <div className="flex flex-wrap gap-2">{resolutions.map(value => <OptionPill key={value} selected={resolution === value} theme={theme} onClick={() => { onConfigChange("vquality", value); if (!fixedPrice) onConfigChange("size", videoSizeForResolution(value, config.size)); }}>{videoResolutionLabel(value).toUpperCase()}</OptionPill>)}</div>
                 </SettingGroup>
-                <SettingGroup title="画面比例" color={theme.node.muted}>
-                    <div className="grid grid-cols-3 gap-2">{aspectRatios.map(ratio => <OptionPill key={ratio} selected={normalizeSeedanceRatio(config.size) === ratio} theme={theme} onClick={() => onConfigChange("size", ratio === "adaptive" ? "adaptive" : seedancePixelLabel(resolution, ratio))}>{ratio === "adaptive" ? "素材比例" : ratio}</OptionPill>)}</div>
-                </SettingGroup>
-                {!visualOnly ? <SettingGroup title={`时长 · ${duration.min}–${duration.max} 秒`} color={theme.node.muted}>
-                    <VideoDurationControl value={config.videoSeconds} bounds={duration} onChange={value => onConfigChange("videoSeconds", value)} />
+                {aspectRatios.length ? <SettingGroup title="画面比例" color={theme.node.muted}>
+                    <div className="grid grid-cols-3 gap-2">{aspectRatios.map(ratio => <OptionPill key={ratio} selected={normalizeSeedanceRatio(selected.size) === ratio} theme={theme} onClick={() => onConfigChange("size", fixedPrice || ratio === "adaptive" ? ratio : seedancePixelLabel(resolution, ratio))}>{ratio === "adaptive" ? "素材比例" : ratio}</OptionPill>)}</div>
                 </SettingGroup> : null}
-                {!visualOnly && data.supportsAudio ? <AudioGenerationSetting checked={boolConfig(config.videoGenerateAudio, false)} theme={theme} onChange={checked => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
+                {!visualOnly && duration ? <SettingGroup title={`时长 · ${duration.min}–${duration.max} 秒`} color={theme.node.muted}>
+                    <VideoDurationControl value={selected.videoSeconds} bounds={duration} onChange={value => onConfigChange("videoSeconds", value)} />
+                </SettingGroup> : null}
+                {!visualOnly && data?.fixedDuration ? <SettingGroup title="时长" color={theme.node.muted}><span className="text-sm">由模型决定</span></SettingGroup> : null}
+                {!visualOnly && data?.supportsAudio ? <AudioGenerationSetting checked={boolConfig(config.videoGenerateAudio, false)} theme={theme} onChange={checked => onConfigChange("videoGenerateAudio", String(checked))} /> : null}
             </>}
         </div>
     </ImageSettingsTheme>;
@@ -101,6 +114,7 @@ export function VideoDurationControl({ value, bounds, onChange }: { value: strin
 
 export function videoResolutionLabel(value: string) {
     const resolution = normalizeVideoResolutionValue(value);
+    if (resolution === "auto") return "自动";
     return resolution.toLowerCase().endsWith("k") ? resolution : `${resolution}p`;
 }
 
@@ -118,6 +132,7 @@ export function videoSizeLabel(value: string) {
 
 export function videoSecondsLabel(value: string) {
     if (String(value).trim() === "-1") return "智能";
+    if (value === "0") return "固定时长";
     return `${value || "6"}s`;
 }
 
@@ -129,7 +144,7 @@ export function normalizeVideoSizeValue(value: string) {
 
 export function normalizeVideoResolutionValue(value: string) {
     if (value === "480p" || value === "low") return "480";
-    if (value === "720p" || value === "auto" || value === "high" || value === "medium") return "720";
+    if (value === "720p" || value === "high" || value === "medium") return "720";
     return value.replace(/p$/i, "") || "720";
 }
 

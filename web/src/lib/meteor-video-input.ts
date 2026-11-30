@@ -1,4 +1,21 @@
 import type { MeteorCapabilities, MeteorUploadPolicy } from "@/types/meteor-pricing";
+import { normalizeSeedanceRatio } from "@/lib/seedance-video";
+import type { AiConfig } from "@/stores/use-config-store";
+
+export function resolveFixedVideoSettings(config: AiConfig, capabilities: MeteorCapabilities) {
+    const quality = config.vquality.trim().toLowerCase();
+    const resolution = /^\d+$/.test(quality) ? `${quality}p` : quality;
+    const ratios = capabilities.aspectRatios || [];
+    const ratio = normalizeSeedanceRatio(config.size);
+    const duration = capabilities.duration;
+    const seconds = Number(config.videoSeconds);
+    return {
+        vquality: capabilities.resolutions.includes(resolution) ? resolution : capabilities.resolutions[0] || "auto",
+        size: ratios.includes(ratio) ? ratio : ratios[0] || "auto",
+        videoSeconds: duration ? String(Number.isInteger(seconds) && seconds >= duration.min && seconds <= duration.max ? seconds : duration.min) : "0",
+        videoGenerateAudio: "false",
+    };
+}
 
 export const SITE_REFERENCE_UPLOADS: MeteorUploadPolicy = {
     imageMaxBytes: 10 * 1024 * 1024, videoMaxBytes: 50 * 1024 * 1024,
@@ -49,7 +66,7 @@ export async function inspectReferenceFile(file: Blob, capabilities?: MeteorCapa
     return { bytes: file.size, durationMs };
 }
 
-export function videoInputError(capabilities: MeteorCapabilities | undefined, input: VideoMaterialSelection, generateAudio = false): string {
+export function videoInputError(capabilities: MeteorCapabilities | undefined, input: VideoMaterialSelection, generateAudio = false, checkRequiredReference = true): string {
     const policy = capabilities?.videoInput;
     const uploads = capabilities?.uploads || SITE_REFERENCE_UPLOADS;
     const images = input.references || [], videos = input.videoReferences || [], audios = input.audioReferences || [];
@@ -67,6 +84,7 @@ export function videoInputError(capabilities: MeteorCapabilities | undefined, in
     const limits = policy.referenceLimits;
     if (images.length > limits.images || videos.length > limits.videos || audios.length > limits.audios) return `当前模型最多支持${limits.images}张参考图、${limits.videos}段参考视频、${limits.audios}段参考音频`;
     if (all.length > limits.total) return `单次素材最多${limits.total}个`;
+    if (checkRequiredReference && policy.requiresVisualReference && !images.length && !videos.length) return "至少添加一张参考图或一段参考视频";
     if (audios.length && !images.length && !videos.length && !policy.audioOnlyReferences) return "音频参考需要搭配图片或视频";
     if (videos.length && generateAudio && !policy.referenceVideoWithGeneratedAudio) return "使用参考视频时，请关闭生成音频";
     if (policy.referenceDuration) {

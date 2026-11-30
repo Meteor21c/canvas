@@ -30,7 +30,7 @@ export const VIDEO_SKILL = String.raw`
 - title：简短、可识别，例如“视频｜镜头 01｜驶出车库”。
 - sourceNodeIds：文本作者来源及真实图片、视频、音频参考；同时建立来源连线。
 - size：默认读取当前画布 Agent videoSize；只有用户明确本次覆盖时传入。不得使用图片 imageSize。
-- seconds：必须来自用户明确选择、镜头规划或全局 videoSeconds，并通过当前模型校验。
+- seconds：必须来自用户明确选择、镜头规划或全局 videoSeconds，并通过当前模型校验。videoFixedDuration 为 true 时省略。
 - generateAudio：视频文件是否直接生成声音；只有当前模型支持时可为 true。
 
 工具成功后会创建真实 video 节点并沿用现有任务、轮询和上游地址。
@@ -50,7 +50,7 @@ export const VIDEO_SKILL = String.raw`
 
 ## 4. 时长规则
 
-- 先用 get_generation_config 读取 videoDuration 与 videoSeconds。
+- 先用 get_generation_config 读取 videoDuration、videoSeconds 和 videoFixedDuration。
 - 不固定使用 15 秒；始终采用当前全局视频模型返回的合法时长。
 - 用户说总时长但没说单段时长时，根据当前合法选项和剧情节奏规划。
 - 单片段时长覆盖一个完整动作、自然对白轮次或可读的多镜头节拍。

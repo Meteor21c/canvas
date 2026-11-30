@@ -37,6 +37,7 @@ type MeteorVideoInputPolicy struct {
 	LastFrame                        bool                  `json:"lastFrame"`
 	LastFrameRequiresFirst           bool                  `json:"lastFrameRequiresFirst"`
 	FramesWithReferences             bool                  `json:"framesWithReferences"`
+	RequiresVisualReference          bool                  `json:"requiresVisualReference,omitempty"`
 	AudioOnlyReferences              bool                  `json:"audioOnlyReferences"`
 	ReferenceVideoWithGeneratedAudio bool                  `json:"referenceVideoWithGeneratedAudio"`
 	ReferenceDuration                *MeteorDuration       `json:"referenceDuration,omitempty"`
@@ -101,10 +102,19 @@ type MeteorVideoMaterials struct {
 	References        []string
 	InputImageCount   int
 	InputVideoSeconds float64
+	InputPolicy       *MeteorVideoInputPolicy
+	AspectRatios      []string
+}
+
+func (input MeteorVideoMaterials) policy() *MeteorVideoInputPolicy {
+	if input.InputPolicy != nil {
+		return input.InputPolicy
+	}
+	return meteorVideoInputPolicy(input.Model)
 }
 
 func MeteorValidateVideoInput(input MeteorVideoMaterials) error {
-	p := meteorVideoInputPolicy(input.Model)
+	p := input.policy()
 	if p == nil {
 		return nil
 	}
@@ -114,8 +124,11 @@ func MeteorValidateVideoInput(input MeteorVideoMaterials) error {
 		}
 		return nil
 	}
-	if input.Model == "MiniMax-H3" && strings.TrimSpace(input.Prompt) == "" {
-		return errors.New("MiniMax-H3需要填写提示词")
+	if (input.Model == "MiniMax-H3" || input.InputPolicy != nil) && strings.TrimSpace(input.Prompt) == "" {
+		return errors.New("请填写视频提示词")
+	}
+	if input.InputPolicy != nil && (input.FirstFrame != "" || input.LastFrame != "" || input.Audio) {
+		return errors.New("当前模型不支持首尾帧或生成音频选项")
 	}
 	if input.FirstFrame == "" && input.LastFrame == "" && len(input.References) == 0 && strings.TrimSpace(input.Prompt) == "" {
 		return errors.New("文生视频需要填写提示词")
@@ -132,7 +145,9 @@ func MeteorValidateVideoInput(input MeteorVideoMaterials) error {
 
 	if input.AspectRatio != "" {
 		ratios := []string{"16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"}
-		if strings.HasPrefix(input.Model, "kling-") {
+		if input.InputPolicy != nil {
+			ratios = input.AspectRatios
+		} else if strings.HasPrefix(input.Model, "kling-") {
 			ratios = []string{"16:9", "9:16", "1:1"}
 		}
 		valid := false
@@ -166,6 +181,9 @@ func MeteorValidateVideoInput(input MeteorVideoMaterials) error {
 	}
 	if count.Total > p.ReferenceLimits.Total {
 		return fmt.Errorf("当前模型单次素材最多%d个", p.ReferenceLimits.Total)
+	}
+	if p.RequiresVisualReference && count.Images+count.Videos == 0 {
+		return errors.New("至少添加一张参考图或一段参考视频")
 	}
 	if count.Audios > 0 && count.Images+count.Videos == 0 && !p.AudioOnlyReferences {
 		return errors.New("当前模型音频参考需要搭配图片或视频")
@@ -217,7 +235,7 @@ func MeteorPrepareVideoMaterials(ctx context.Context, input MeteorVideoMaterials
 		if total > MeteorReferenceMaxBytes {
 			return "", errors.New("单次参考素材总大小不能超过100 MiB")
 		}
-		if p := meteorVideoInputPolicy(input.Model); p != nil && p.ReferenceDuration != nil && (kind == "video" || kind == "audio") {
+		if p := input.policy(); p != nil && p.ReferenceDuration != nil && (kind == "video" || kind == "audio") {
 			if object.DurationSeconds < float64(p.ReferenceDuration.Min) || object.DurationSeconds > float64(p.ReferenceDuration.Max) {
 				return "", fmt.Errorf("当前模型参考视频或音频时长须在%d到%d秒之间", p.ReferenceDuration.Min, p.ReferenceDuration.Max)
 			}
