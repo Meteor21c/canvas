@@ -3,7 +3,7 @@ import * as images from "../src/services/image-storage";
 import * as media from "../src/services/file-storage";
 import * as requests from "../src/services/api/request";
 import { createVideoRequestBody, type VideoReferenceInput } from "../src/services/api/video";
-import { createVideoGenerationTask } from "../src/services/api/video";
+import { cacheProtectedVideo, createVideoGenerationTask } from "../src/services/api/video";
 import * as pricing from "../src/services/api/meteor-pricing";
 import { useUserStore } from "../src/stores/use-user-store";
 import axios from "axios";
@@ -93,4 +93,20 @@ test("Seedance 2.5 first frame keeps its role and uses the required adaptive rat
     const body = await createVideoRequestBody({ ...config, model, videoModel: model, publicChannels: [{ id: "meteor-video", protocol: "sub2api", models: [model] }] }, model, "mock", input({ firstFrame: image("server:first") }));
     expect(body).toMatchObject({ aspect_ratio: "adaptive", start_image_url: `${origin}/studio/api/files/first/content?expires=123&signature=mock` });
     expect(body).not.toHaveProperty("reference_images");
+});
+
+test("a large completed video keeps its signed Studio URL and skips the upload cache", async () => {
+    const originalToken = useUserStore.getState().token;
+    useUserStore.setState({ token: "mock-owner" });
+    const localUrl = "/studio/api/v1/videos/studio-task/content?expires=123&signature=mock";
+    const task = { id: "studio-task", task_id: "provider-task", status: "completed", video_url: localUrl };
+    const body = new Response("mock", { headers: { "Content-Type": "video/mp4", "Content-Length": "67797444" } });
+    const download = spyOn(globalThis, "fetch").mockResolvedValue(body);
+    const upload = spyOn(media, "uploadMediaFile").mockRejectedValue(new Error("oversized output must not upload"));
+    try {
+        expect(await cacheProtectedVideo(config, model, task)).toEqual(task);
+        expect(download).toHaveBeenCalledTimes(1);
+        expect(download.mock.calls[0][0]).toBe(localUrl);
+        expect(upload).not.toHaveBeenCalled();
+    } finally { useUserStore.setState({ token: originalToken }); }
 });

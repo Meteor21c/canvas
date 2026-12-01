@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,18 @@ func TestMeteorTaskVideoReferencesAreOwnedUnexpiredAndBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	var requests, mode atomic.Int32
-	user, channel := meteorPricingFixture(t, func(w http.ResponseWriter, r *http.Request) {
+	main := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/me":
+			io.WriteString(w, `{"code":0,"data":{"id":88191,"status":"active","role":"user"}}`)
+			return
+		case "/api/v1/canvas/access":
+			io.WriteString(w, `{"code":0,"data":{"allowed":true}}`)
+			return
+		case "/api/v1/keys/91":
+			io.WriteString(w, `{"code":0,"data":{"id":91,"user_id":88191,"group_id":5,"status":"quota_exhausted","key":"fixture-private-key"}}`)
+			return
+		}
 		requests.Add(1)
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/videos/provider-owned-video/content" || r.Header.Get("Authorization") != "Bearer fixture-private-key" {
 			t.Error("download did not use the owned task's fixed channel path")
@@ -57,14 +69,17 @@ func TestMeteorTaskVideoReferencesAreOwnedUnexpiredAndBounded(t *testing.T) {
 			w.(http.Flusher).Flush()
 			_, _ = io.CopyN(w, &meteorRepeatingReader{}, MeteorVideoMaxBytes)
 		}
-	})
-	config.Cfg.DatabaseDSN, config.Cfg.StorageDriver, config.Cfg.JWTSecret = filepath.Join(root, "task-material.db"), "sqlite", "fixture"
-	channel.Models = append(channel.Models, "MiniMax-H3", "tencent-mps-superres")
-	meteorSessions.Lock()
-	meteorSessions.byUser[user].Channels = []model.ModelChannel{channel}
-	meteorSessions.Unlock()
-	owned := WithUser(context.Background(), model.AuthUser{ID: user})
-	task := model.VideoTask{ID: "task-material-" + uuid.NewString(), UserID: user, Model: "MiniMax-H3", ChannelID: channel.ID, UpstreamTaskID: "provider-owned-video", Status: "completed", CompletedAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)}
+	}))
+	t.Cleanup(main.Close)
+	previous := config.Cfg
+	config.Cfg = config.Config{MeteorMode: true, MeteorAPIBase: main.URL, DatabaseDSN: filepath.Join(root, "task-material.db"), StorageDriver: "sqlite", JWTSecret: "fixture"}
+	t.Cleanup(func() { config.Cfg = previous })
+	user, err := MeteorAuthenticate(context.Background(), "fixture-owner-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := WithUser(context.Background(), user)
+	task := model.VideoTask{ID: "task-material-" + uuid.NewString(), UserID: user.ID, Model: "MiniMax-H3", ChannelID: "meteor-key-91-video", UpstreamTaskID: "provider-owned-video", Status: "completed", CompletedAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)}
 	if _, err := repository.SaveVideoTask(task); err != nil {
 		t.Fatal(err)
 	}

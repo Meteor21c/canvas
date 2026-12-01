@@ -38,6 +38,11 @@ func TestMeteorVideoUsesMainProtocolAndNeverReplays(t *testing.T) {
 			io.WriteString(w, `{"code":0,"data":[{"id":8,"name":"Main","platform":"grok","allow_video_generation":true,"allow_image_generation":true}]}`)
 		case "/api/v1/keys":
 			io.WriteString(w, `{"code":0,"data":{"total":1,"items":[{"id":7,"user_id":88333,"group_id":8,"name":"Own key","status":"active","key":"fake-key-never-public"}]}}`)
+		case "/api/v1/keys/7":
+			if r.Header.Get("Authorization") != "Bearer fake-owner-token" {
+				t.Error("task key lookup did not use the owner's session")
+			}
+			io.WriteString(w, `{"code":0,"data":{"id":7,"user_id":88333,"group_id":8,"status":"quota_exhausted","key":"fake-key-never-public"}}`)
 		case "/v1/models":
 			io.WriteString(w, `{"data":[{"id":"doubao-seedance-2.5"},{"id":"gpt-image-2"}]}`)
 		case "/v1/videos/pricing":
@@ -57,7 +62,7 @@ func TestMeteorVideoUsesMainProtocolAndNeverReplays(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&accepted)
 			acceptedMu.Unlock()
 			io.WriteString(w, `{"id":"main-durable-task","status":"pending","stage":"asset_reviewing"}`)
-		case "/v1/videos/generations/main-durable-task":
+		case "/v1/videos/main-durable-task":
 			io.WriteString(w, `{"id":"main-durable-task","status":"done","video":{"url":"https://private-upstream.example/result","duration":30}}`)
 		case "/v1/videos/main-durable-task/content":
 			w.Header().Set("Content-Type", "video/mp4")

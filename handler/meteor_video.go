@@ -502,15 +502,11 @@ func meteorPollVideo(ctx context.Context, task model.VideoTask) (service.VideoTa
 	if id == "" {
 		return service.VideoTaskPollUpdate{Status: task.Status}, nil
 	}
-	channel, err := service.MeteorSelectChannel(task.UserID, task.Model, task.ChannelID)
+	channel, err := service.MeteorVideoReadChannel(ctx, task)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}
-	pollPath := "/v1/videos/generations/"
-	if channel.VideoProvider == service.MeteorFixedVideoProvider {
-		pollPath = "/v1/videos/"
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, channel.BaseURL+pollPath+url.PathEscape(id), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, channel.BaseURL+"/v1/videos/"+url.PathEscape(id), nil)
 	if err != nil {
 		return service.VideoTaskPollUpdate{}, err
 	}
@@ -540,7 +536,7 @@ func meteorVideoContent(w http.ResponseWriter, r *http.Request, id string) {
 		FailWithStatus(w, 409, "视频尚未完成")
 		return
 	}
-	channel, err := service.MeteorSelectChannel(task.UserID, task.Model, task.ChannelID)
+	channel, err := service.MeteorVideoReadChannel(r.Context(), task)
 	if err != nil {
 		FailWithStatus(w, 401, service.ErrMeteorSession.Error())
 		return

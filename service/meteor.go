@@ -371,6 +371,40 @@ func MeteorSelectChannel(userID, modelName, channelID string) (model.ModelChanne
 	return model.ModelChannel{}, errors.New("本人密钥中没有可用的该模型渠道，请刷新模型目录")
 }
 
+// Reading a saved task uses its original key even after generation exhausts
+// the key's quota. The main gateway still authorizes the task and key.
+func MeteorVideoReadChannel(ctx context.Context, task model.VideoTask) (model.ModelChannel, error) {
+	rawID, hasPrefix := strings.CutPrefix(task.ChannelID, "meteor-key-")
+	rawID, hasSuffix := strings.CutSuffix(rawID, "-video")
+	keyID, err := strconv.ParseInt(rawID, 10, 64)
+	ownerID, ownerErr := strconv.ParseInt(strings.TrimPrefix(task.UserID, "meteor_user_"), 10, 64)
+	if !hasPrefix || !hasSuffix || err != nil || keyID <= 0 || ownerErr != nil || ownerID <= 0 || task.UserID != "meteor_user_"+strconv.FormatInt(ownerID, 10) {
+		return model.ModelChannel{}, ErrMeteorSession
+	}
+	meteorSessions.Lock()
+	session := meteorSessions.byUser[task.UserID]
+	if session == nil || !time.Now().Before(session.ExpiresAt) {
+		meteorSessions.Unlock()
+		return model.ModelChannel{}, ErrMeteorSession
+	}
+	token := session.Token
+	meteorSessions.Unlock()
+
+	var key meteorKey
+	if err := meteorGet(ctx, "/api/v1/keys/"+strconv.FormatInt(keyID, 10), token, &key); err != nil {
+		return model.ModelChannel{}, err
+	}
+	if key.ID != keyID || key.UserID != ownerID || key.GroupID <= 0 || key.Key == "" ||
+		(key.Status != "active" && key.Status != "quota_exhausted") || (key.ExpiresAt != nil && !time.Now().Before(*key.ExpiresAt)) {
+		return model.ModelChannel{}, ErrMeteorSession
+	}
+	base, err := MeteorBaseURL()
+	if err != nil {
+		return model.ModelChannel{}, err
+	}
+	return model.ModelChannel{ID: task.ChannelID, Protocol: "sub2api", GroupID: key.GroupID, BaseURL: base, APIKey: key.Key}, nil
+}
+
 func MeteorSelectAnyChannel(modelName, channelID string) (model.ModelChannel, error) {
 	// Account-free selection must never charge an arbitrary active session.
 	return model.ModelChannel{}, ErrMeteorSession

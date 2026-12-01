@@ -22,7 +22,7 @@ import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { fetchMeteorCapabilities } from "./meteor-pricing";
 import { pricingInputFromConfig } from "@/lib/meteor-pricing";
-import { resolveFixedVideoSettings, videoInputError } from "@/lib/meteor-video-input";
+import { resolveFixedVideoSettings, SITE_REFERENCE_UPLOADS, videoInputError } from "@/lib/meteor-video-input";
 import type { MeteorCapabilities } from "@/types/meteor-pricing";
 
 export type VideoResponse = { can_cancel?: boolean; parameter_translation?: boolean; translationSnapshot?: LocalVideoTranslationSnapshot; id: string; task_id?: string; video_id?: string; source_id?: string; sourceId?: string; channelId?: string; userChannelId?: string; channelName?: string; workflowRef?: string; channel_id?: string; user_channel_id?: string; channel_name?: string; status?: string; video_url?: string; url?: string; storageKey?: string; progress?: number; error?: { message?: string }; size?: string; seconds?: string; model?: string; created_at?: string | number; createdAt?: string | number; started_at?: string | number; startedAt?: string | number; request_body?: string };
@@ -316,6 +316,7 @@ function videoSyncKey(config: AiConfig, task: VideoResponse) {
 
 async function syncGeneratedVideo(task: VideoResponse, config: AiConfig, contentResolved = false): Promise<VideoResponse> {
     if (task.model === "tencent-mps-superres" || config.model === "tencent-mps-superres") return task;
+    if (contentResolved && studioVideoContentUrl(task)) return task;
     const url = task.video_url || task.url || "";
     if (task.storageKey || isFailedVideoStatus(task.status) || (!isCompletedVideoStatus(task.status) && !url)) return task;
     if (task.parameter_translation && !url) return cacheProtectedVideo(config, config.model || config.videoModel, task);
@@ -350,14 +351,28 @@ function isGrok2APIVideoConfig(config: AiConfig, model: string) {
     return (normalizedModel === "grok-imagine-video" || normalizedModel === "grok-imagine-video-1.5") && videoChannelProtocol(config, model) === "grok2api";
 }
 
+function studioVideoContentUrl(task: VideoResponse) {
+    const url = task.video_url || task.url || "";
+    return task.id && url.startsWith(`/studio/api/v1/videos/${encodeURIComponent(task.id)}/content?`) ? url : "";
+}
+
 export async function cacheProtectedVideo(config: AiConfig, model: string, task: VideoResponse, contentRequest?: RequestInit, contentResponse?: Response) {
     const url = task.video_url || task.url || "";
     const needsTaskContent = !url && ("object" in task && task.object === "video");
     const needsContentURL = /\/videos\/[^/?]+\/content(?:[?#]|$)/.test(contentRequest ? new URL(url).pathname : url);
     if (!isCompletedVideoStatus(task.status) || task.storageKey || (!needsTaskContent && !needsContentURL)) return task;
-    const taskId = task.task_id || task.id || task.video_id || "";
-    const response = contentResponse ?? await fetch(contentRequest ? url : `${aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}/content`)}?model=${encodeURIComponent(model)}`, contentRequest || { headers: aiHeaders(config) });
+    const accountProxy = usesAccountProxy(config);
+    const studioContent = !contentRequest && accountProxy ? studioVideoContentUrl(task) : "";
+    const taskId = (accountProxy ? task.id : task.task_id) || task.id || task.video_id || "";
+    const contentUrl = contentRequest ? url : studioContent || `${aiApiUrl(config, `/videos/${encodeURIComponent(taskId)}/content`)}?model=${encodeURIComponent(model)}`;
+    const response = contentResponse ?? await fetch(contentUrl, contentRequest || { headers: aiHeaders(config) });
     if (!response.ok) throw new VideoRequestError(`视频内容下载失败：${response.status}`, task);
+    // Larger outputs remain playable and downloadable through the signed
+    // stream. Importing them into the reference library would exceed its limit.
+    if (studioContent && Number(response.headers.get("Content-Length")) > SITE_REFERENCE_UPLOADS.videoMaxBytes) {
+        await response.body?.cancel().catch(() => undefined);
+        return task;
+    }
     const blob = await response.blob();
     const translatedContent = task.parameter_translation && !url;
     if ((contentRequest || translatedContent) && (!blob.size || /json|^text\//i.test(blob.type))) throw new VideoRequestError("视频内容接口没有返回媒体文件", task);

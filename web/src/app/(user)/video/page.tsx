@@ -3000,7 +3000,7 @@ function mergeBackendTaskIntoLog(existing: GenerationLog | undefined, incoming: 
     const providerWorkflowRef = existing.providerWorkflowRef || incoming.providerWorkflowRef;
     const base = { ...existing, providerWorkflowRef, taskBackend: existing.taskBackend || incoming.taskBackend, task, config: baseConfig, durationMs, lastPolledAt: Date.now() };
     if (existing.status === "成功" || existing.video) {
-        return { ...base, status: "成功", video: existing.video || incoming.video, error: undefined, errorDetail: undefined };
+        return { ...base, status: "成功", video: existing.video?.storageKey ? existing.video : incoming.video || existing.video, error: undefined, errorDetail: undefined };
     }
     if (incoming.status === "失败") {
         return { ...base, status: "失败", error: incoming.error, errorDetail: incoming.errorDetail };

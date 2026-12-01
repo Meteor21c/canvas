@@ -35,7 +35,7 @@ func meteorResolveTaskVideoMaterial(ctx context.Context, id string) (UploadedSto
 	if upstreamID == "" || len(upstreamID) > 512 || strings.ContainsAny(upstreamID, "/\\\r\n") {
 		return UploadedStorageObject{}, errors.New("视频素材任务无效")
 	}
-	channel, err := MeteorSelectChannel(user.ID, task.Model, task.ChannelID)
+	channel, err := MeteorVideoReadChannel(ctx, task)
 	if err != nil {
 		return UploadedStorageObject{}, errors.New("视频素材渠道暂不可用")
 	}
