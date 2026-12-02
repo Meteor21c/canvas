@@ -1,20 +1,26 @@
 "use client";
 
-import { FolderPlus, Search } from "lucide-react";
-import { type UIEvent, useEffect, useState } from "react";
+import { ArrowUpRight, Clapperboard, FolderPlus, ImagePlus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type UIEvent, useState } from "react";
 import { App, Button, Empty, Input, Spin, Tag } from "antd";
 
 import { PromptCard } from "@/components/prompts/prompt-card";
 import { PromptDetailDialog } from "@/components/prompts/prompt-detail-dialog";
 import { usePromptList } from "@/components/prompts/use-prompt-list";
 import { useCopyText } from "@/hooks/use-copy-text";
+import { CREATION_TEMPLATES, type CreationTemplateKind } from "@/lib/creation-templates";
 import { cn } from "@/lib/utils";
+import { stageWorkbenchPrompt } from "@/lib/workbench-prompt-handoff";
 import { useAssetStore } from "@/stores/use-asset-store";
+import { useUserStore } from "@/stores/use-user-store";
 import { ALL_PROMPTS_OPTION, type Prompt } from "@/services/api/prompts";
 
 export default function PromptsPage() {
     const { message } = App.useApp();
-    const [titleInput, setTitleInput] = useState("");
+    const router = useRouter();
+    const ownerId = useUserStore((state) => state.user?.id || "");
     const [titleKeyword, setTitleKeyword] = useState("");
     const [selectedTags, setSelectedTags] = useState<string[]>([]);
     const [selectedCategory, setSelectedCategory] = useState(ALL_PROMPTS_OPTION);
@@ -22,12 +28,6 @@ export default function PromptsPage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const copyText = useCopyText();
     const { query, items: promptItems, tags: promptTags, categories: promptCategoryOptions, total: totalPrompts } = usePromptList({ keyword: titleKeyword, tags: selectedTags, category: selectedCategory });
-
-    useEffect(() => {
-        if (query.isError) {
-            message.error(query.error instanceof Error ? query.error.message : "获取提示词失败");
-        }
-    }, [message, query.error, query.isError]);
 
     const toggleTag = (tag: string) => {
         if (tag === ALL_PROMPTS_OPTION) return setSelectedTags([]);
@@ -39,8 +39,12 @@ export default function PromptsPage() {
         message.success("已加入我的素材");
     };
 
-    const searchByTitleInput = () => {
-        setTitleKeyword(titleInput);
+    const usePromptInWorkbench = (kind: CreationTemplateKind, item: Prompt) => {
+        if (!stageWorkbenchPrompt(kind, ownerId, { content: item.prompt, title: item.title })) {
+            message.error("无法带入提示词，请复制后在工作台粘贴");
+            return;
+        }
+        router.push(`/${kind}`);
     };
 
     const handleListScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -51,60 +55,77 @@ export default function PromptsPage() {
     };
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-background text-stone-800 dark:text-stone-100">
-            <main
-                className="min-h-0 flex-1 overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] px-6 py-8 [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)]"
-                onScroll={handleListScroll}
-            >
-                <div className="pb-8">
-                    <div className="mx-auto max-w-5xl text-center">
-                        <h1 className="text-4xl font-semibold tracking-tight text-stone-950 dark:text-stone-100">提示词中心</h1>
-                        <p className="mt-3 text-sm text-stone-500 dark:text-stone-400">共 {totalPrompts} 条提示词，按标题、标签与分类快速查找灵感。</p>
-                    </div>
-                    {query.isLoading ? (
-                        <div className="flex h-60 items-center justify-center">
-                            <Spin />
-                        </div>
-                    ) : null}
-                    {!query.isLoading ? (
-                        <>
-                            <div className="mx-auto mt-8 w-full max-w-2xl">
-                                <Input size="large" className="w-full" prefix={<Search className="size-4 text-stone-400" />} value={titleInput} placeholder="按标题查询，按 Enter 搜索" onChange={(event) => setTitleInput(event.target.value)} onPressEnter={searchByTitleInput} />
-                            </div>
-                            <div className="mx-auto mt-6 grid max-w-6xl gap-3 text-left">
-                                <div className="grid gap-2 sm:grid-cols-[56px_minmax(0,1fr)] sm:items-start">
-                                    <div className="pt-2 text-xs font-medium text-stone-500 dark:text-stone-400">分类</div>
-                                    <div className="flex flex-wrap gap-2">
-                                        {promptCategoryOptions.map((category) => (
-                                            <Tag.CheckableTag key={category} checked={selectedCategory === category} className={cn("prompt-filter-tag", selectedCategory === category && "is-active")} onChange={() => setSelectedCategory(category)}>
-                                                {category}
-                                            </Tag.CheckableTag>
-                                        ))}
-                                    </div>
+        <main className="h-full min-h-0 overflow-y-auto bg-background px-4 py-6 text-stone-900 sm:px-7 sm:py-8 dark:text-stone-100" onScroll={handleListScroll}>
+            <div className="mx-auto max-w-7xl">
+                <h1 className="text-3xl font-semibold tracking-tight">创作模板</h1>
+                <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {CREATION_TEMPLATES.map((template) => {
+                        const isImage = template.kind === "image";
+                        const Icon = isImage ? ImagePlus : Clapperboard;
+
+                        return (
+                            <Link
+                                key={template.id}
+                                href={{ pathname: `/${template.kind}`, query: { template: template.id } }}
+                                className="group flex min-w-0 gap-3 rounded-xl border border-stone-200 p-3.5 text-inherit transition-colors hover:border-stone-400 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500 dark:border-stone-800 dark:hover:border-stone-600 dark:hover:bg-stone-900"
+                            >
+                                <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", isImage ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" : "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300")}>
+                                    <Icon className="size-4" aria-hidden="true" />
+                                </span>
+                                <div className="flex min-w-0 flex-1 flex-col items-start">
+                                    <span className="text-[11px] text-stone-500 dark:text-stone-400">{isImage ? "生图模板" : "视频模板"}</span>
+                                    <h2 className="mt-0.5 text-sm font-semibold">{template.title}</h2>
+                                    <p className="mt-1 text-xs leading-5 text-stone-600 dark:text-stone-400">{template.description}</p>
+                                    <p className="mt-1 text-xs leading-5 text-stone-500 dark:text-stone-400">{template.referenceHint}</p>
+                                    <span className="mt-auto inline-flex items-center gap-1 pt-2 text-xs font-medium">
+                                        套用模板 <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+                                    </span>
                                 </div>
-                                <div className="grid gap-2 sm:grid-cols-[56px_minmax(0,1fr)] sm:items-start">
-                                    <div className="pt-2 text-xs font-medium text-stone-500 dark:text-stone-400">标签</div>
-                                    <div className="thin-scrollbar flex max-h-[112px] flex-wrap gap-2 overflow-y-auto pr-1">
-                                        {promptTags.map((tag) => (
-                                            <Tag.CheckableTag
-                                                key={tag}
-                                                checked={tag === ALL_PROMPTS_OPTION ? selectedTags.length === 0 : selectedTags.includes(tag)}
-                                                className={cn("prompt-filter-tag", (tag === ALL_PROMPTS_OPTION ? selectedTags.length === 0 : selectedTags.includes(tag)) && "is-active")}
-                                                onChange={() => toggleTag(tag)}
-                                            >
-                                                {tag}
-                                            </Tag.CheckableTag>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                        </>
-                    ) : null}
+                            </Link>
+                        );
+                    })}
                 </div>
 
-                {!query.isLoading ? (
-                    <div>
-                        <div className="mx-auto grid max-w-7xl gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                <section className="mt-8 border-t border-stone-200 pt-5 dark:border-stone-800" aria-labelledby="prompt-library-title">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-baseline gap-2">
+                            <h2 id="prompt-library-title" className="text-lg font-semibold">提示词库</h2>
+                            {query.isSuccess ? <span className="text-xs text-stone-500 dark:text-stone-400">{totalPrompts} 条</span> : null}
+                        </div>
+                        <Input.Search allowClear className="w-full sm:max-w-xs" aria-label="搜索提示词" placeholder="搜索标题或提示词" onSearch={(value) => setTitleKeyword(value.trim())} />
+                    </div>
+                    {query.data ? (
+                        <div className="mt-4 grid gap-2.5">
+                            <div className="grid gap-2 sm:grid-cols-[44px_minmax(0,1fr)] sm:items-start">
+                                <div className="pt-1 text-xs font-medium text-stone-500 dark:text-stone-400">分类</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {promptCategoryOptions.map((category) => (
+                                        <Tag.CheckableTag key={category} checked={selectedCategory === category} className={cn("prompt-filter-tag", selectedCategory === category && "is-active")} onChange={() => setSelectedCategory(category)}>
+                                            {category}
+                                        </Tag.CheckableTag>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-[44px_minmax(0,1fr)] sm:items-start">
+                                <div className="pt-1 text-xs font-medium text-stone-500 dark:text-stone-400">标签</div>
+                                <div className="thin-scrollbar flex max-h-24 flex-wrap gap-2 overflow-y-auto pr-1">
+                                    {promptTags.map((tag) => {
+                                        const checked = tag === ALL_PROMPTS_OPTION ? selectedTags.length === 0 : selectedTags.includes(tag);
+                                        return <Tag.CheckableTag key={tag} checked={checked} className={cn("prompt-filter-tag", checked && "is-active")} onChange={() => toggleTag(tag)}>{tag}</Tag.CheckableTag>;
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    ) : null}
+                    {query.isLoading ? <div className="flex h-36 items-center justify-center"><Spin /></div> : null}
+                    {query.isError ? (
+                        <div className="mt-5 flex items-center justify-between gap-3 rounded-lg border border-stone-200 p-3 text-sm dark:border-stone-800" role="status">
+                            <span>提示词加载失败</span>
+                            <Button size="small" onClick={() => void query.refetch()}>重试</Button>
+                        </div>
+                    ) : null}
+                    {promptItems.length > 0 ? (
+                        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                             {promptItems.map((item) => (
                                 <PromptCard
                                     key={item.id}
@@ -119,15 +140,17 @@ export default function PromptsPage() {
                                 />
                             ))}
                         </div>
-                        {promptItems.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到匹配的提示词" className="py-16" /> : null}
-                        <div className="mx-auto mt-6 max-w-7xl text-center text-xs text-stone-500 dark:text-stone-400">
-                            {query.isFetchingNextPage ? "加载中..." : query.hasNextPage ? "继续向下滚动加载更多" : promptItems.length > 0 ? "已经到底了" : null}
+                    ) : null}
+                    {query.isSuccess && promptItems.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到匹配的提示词" className="py-10" /> : null}
+                    {query.hasNextPage ? (
+                        <div className="mt-5 text-center">
+                            <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>加载更多</Button>
                         </div>
-                    </div>
-                ) : null}
-            </main>
+                    ) : null}
+                </section>
+            </div>
 
-            <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(prompt) => copyText(prompt, "提示词已复制")} onSaveAsset={savePromptAsset} />
-        </div>
+            <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(prompt) => copyText(prompt, "提示词已复制")} onSaveAsset={savePromptAsset} onUsePrompt={usePromptInWorkbench} />
+        </main>
     );
 }

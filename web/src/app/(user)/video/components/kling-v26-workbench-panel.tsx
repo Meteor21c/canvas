@@ -15,7 +15,7 @@ const TEXT = {
     prompt: "提示词",
     pastePrompt: "读取剪贴板",
     clear: "清空",
-    promptLibrary: "提示词库",
+    promptLibrary: "选模板",
     assets: "我的素材",
     promptPlaceholder: "描述镜头运动、主体动作、场景氛围和画面风格",
     negativePrompt: "负面提示词",

@@ -38,6 +38,7 @@ import { PriceSummary } from "@/components/pricing/price-summary";
 import { useMeteorCapabilities } from "@/hooks/use-meteor-pricing";
 import { imageAspectRatio, imageResolutionOptions, imageResolutionSelection, imageSizeAllowed, imageSizeTier, migrateImageSettings, normalizeImageResolution, resolveImageRequestSize } from "@/lib/image-resolution";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
+import { useWorkbenchPrompt } from "@/hooks/use-workbench-prompt";
 import { AssetPickerModal, type InsertAssetPayload } from "@/app/(user)/canvas/components/asset-picker-modal";
 import { CanvasNodeMaskEditDialog, type CanvasImageMaskEditPayload } from "@/app/(user)/canvas/components/canvas-node-mask-edit-dialog";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -153,6 +154,7 @@ export default function ImagePage() {
     const userId = useUserStore((state) => state.user?.id || "");
     const isUserReady = useUserStore((state) => state.isReady);
     const [prompt, setPrompt] = useState("");
+    useWorkbenchPrompt("image", userId, setPrompt);
     const [references, setReferenceState] = useState<ReferenceImage[]>([]);
     const referencesRef = useRef<ReferenceImage[]>([]);
     const reservedReferenceCountRef = useRef(0);
@@ -1494,7 +1496,7 @@ export default function ImagePage() {
                     event.target.value = "";
                 }}
             />
-            <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
+            <PromptSelectDialog kind="image" open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
             <AssetPickerModal open={assetPickerOpen} defaultTab="my-assets" onInsert={(payload) => void insertPickedAsset(payload)} onClose={() => setAssetPickerOpen(false)} />
             {maskEditTarget ? (
                 <CanvasNodeMaskEditDialog
@@ -1616,7 +1618,7 @@ function WorkbenchPanel({
                             />
                             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                                 <Button title="清空输入" icon={<Trash2 className="size-4" />} onClick={onClearPrompt} />
-                                <Button title="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary} />
+                                <Button icon={<BookOpen className="size-4" />} onClick={onOpenPromptLibrary}>选模板</Button>
                                 <Button title="我的素材" icon={<FolderPlus className="size-4" />} onClick={onOpenAssetPicker} />
                                 <Button
                                     title="参数配置"
@@ -1686,7 +1688,7 @@ function WorkbenchPanel({
                                 清空
                             </Button>
                             <Button size="small" icon={<BookOpen className="size-3.5" />} onClick={onOpenPromptLibrary}>
-                                提示词库
+                                选模板
                             </Button>
                             <Button size="small" icon={<FolderPlus className="size-3.5" />} onClick={onOpenAssetPicker}>
                                 我的素材
