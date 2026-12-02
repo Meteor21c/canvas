@@ -1,11 +1,20 @@
 "use client";
 
-import { Copy, FolderPlus } from "lucide-react";
+import { Clapperboard, Copy, FolderPlus, ImagePlus } from "lucide-react";
 import { Button, Modal, Space, Tag } from "antd";
 
+import type { CreationTemplateKind } from "@/lib/creation-templates";
 import { formatPromptDate, type Prompt } from "@/services/api/prompts";
 
-export function PromptDetailDialog({ prompt, onClose, onCopy, onSaveAsset }: { prompt: Prompt | null; onClose: () => void; onCopy: (prompt: string) => void; onSaveAsset?: (prompt: Prompt) => void }) {
+type PromptDetailDialogProps = {
+    prompt: Prompt | null;
+    onClose: () => void;
+    onCopy: (prompt: string) => void;
+    onSaveAsset?: (prompt: Prompt) => void;
+    onUsePrompt?: (kind: CreationTemplateKind, prompt: Prompt) => void;
+};
+
+export function PromptDetailDialog({ prompt, onClose, onCopy, onSaveAsset, onUsePrompt }: PromptDetailDialogProps) {
     const preview = prompt?.preview.replace(/!\[[^\]]*]\([^)]+\)/g, "").trim() || "";
     return (
         <>
@@ -25,12 +34,22 @@ export function PromptDetailDialog({ prompt, onClose, onCopy, onSaveAsset }: { p
                                         </Tag>
                                     ))}
                                 </div>
-                                <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-stone-800 dark:text-stone-300">{prompt.prompt}</p>
+                                <p className="mt-4 max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-7 text-stone-800 dark:text-stone-300">{prompt.prompt}</p>
                                 <div className="mt-4 text-xs text-stone-500 dark:text-stone-400">
                                     创建：{formatPromptDate(prompt.createdAt)} · 更新：{formatPromptDate(prompt.updatedAt)}
                                 </div>
                                 <Space wrap className="mt-5">
-                                    <Button type="primary" icon={<Copy className="size-4" />} onClick={() => onCopy(prompt.prompt)}>
+                                    {onUsePrompt ? (
+                                        <>
+                                            <Button type="primary" icon={<ImagePlus className="size-4" />} disabled={!prompt.prompt.trim()} onClick={() => onUsePrompt("image", prompt)}>
+                                                用于生图
+                                            </Button>
+                                            <Button icon={<Clapperboard className="size-4" />} disabled={!prompt.prompt.trim()} onClick={() => onUsePrompt("video", prompt)}>
+                                                用于视频
+                                            </Button>
+                                        </>
+                                    ) : null}
+                                    <Button type={onUsePrompt ? "default" : "primary"} icon={<Copy className="size-4" />} onClick={() => onCopy(prompt.prompt)}>
                                         复制提示词
                                     </Button>
                                     {onSaveAsset ? (

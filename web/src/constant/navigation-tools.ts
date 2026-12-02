@@ -18,7 +18,7 @@ export const navigationTools = [
     },
     {
         slug: "prompts",
-        label: "提示词库",
+        label: "创作模板",
         icon: FileText,
     },
     {

@@ -1,15 +1,19 @@
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpRight, Clock3, FileText, ImagePlus, Images, Maximize2, Play, Sparkles, Video } from "lucide-react";
 
+import { CREATION_TEMPLATES } from "@/lib/creation-templates";
+
 const entries = [
     { href: "/canvas", title: "我的画布", description: "连接文字、画面与分镜，展开完整创意。", icon: Maximize2, color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300", hint: "在画布上自由创作" },
     { href: "/image", title: "生图工作台", description: "从一句描述或一张参考图，探索新画面。", icon: ImagePlus, color: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300", hint: "把想法变成图像" },
     { href: "/video", title: "视频创作台", description: "让静止的灵感，成为流动的故事。", icon: Video, color: "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300", hint: "开始你的下一幕" },
-    { href: "/prompts", title: "提示词库", description: "发现创作灵感，收藏值得复用的表达。", icon: FileText, color: "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300", hint: "发现更多好点子" },
+    { href: "/prompts", title: "创作模板", description: "按用途套用模板，查找常用提示词。", icon: FileText, color: "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300", hint: "生图与视频模板" },
     { href: "/assets", title: "我的素材", description: "收好常用素材，让每次创作从容开始。", icon: Images, color: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300", hint: "整理你的创作收藏" },
 ] as const;
 
 export default function IndexPage() {
+    const featured = CREATION_TEMPLATES.filter((template, index) => CREATION_TEMPLATES.findIndex((entry) => entry.kind === template.kind) === index);
+
     return (
         <main className="h-full overflow-x-hidden overflow-y-auto bg-background text-stone-950 dark:text-stone-100">
             <div className="mx-auto w-full max-w-7xl px-5 pb-8 pt-8 sm:px-8 sm:pt-10 lg:px-10">
@@ -71,6 +75,19 @@ export default function IndexPage() {
                                 <h3 className="text-sm font-medium">{title}</h3>
                                 <p className="mt-2 text-xs leading-6 text-stone-500 dark:text-stone-400">{description}</p>
                                 <span className="mt-auto pt-5 text-[10px] text-stone-400 dark:text-stone-500">{hint}</span>
+                            </Link>
+                        ))}
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                        <span className="text-stone-500 dark:text-stone-400">精选模板</span>
+                        {featured.map((template) => (
+                            <Link
+                                key={template.id}
+                                href={{ pathname: `/${template.kind}`, query: { template: template.id } }}
+                                className="inline-flex items-center gap-1 font-medium text-stone-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-500 dark:text-stone-200"
+                            >
+                                {template.title}
+                                <ArrowUpRight className="size-3.5" aria-hidden="true" />
                             </Link>
                         ))}
                     </div>
