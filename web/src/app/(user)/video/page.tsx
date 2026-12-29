@@ -46,7 +46,7 @@ import { useAutoDLWorkflow } from "@/hooks/use-autodl-workflow";
 import { getAutoDLCapabilities, isAutoDLConfig } from "@/lib/autodl";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { useWorkbenchPrompt } from "@/hooks/use-workbench-prompt";
-import { VideoSettingsPanel, isKIEKlingV3Config, kieKlingOmniVariant, normalizeVideoResolutionValue, normalizeVideoSizeValue } from "@/components/video-settings-panel";
+import { VideoSettingsPanel, isKIEKlingV3Config, kieKlingOmniVariant, normalizeVideoResolutionValue, normalizeVideoSizeValue, videoResolutionLabel } from "@/components/video-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Config } from "@/lib/minimax-video";
@@ -2605,7 +2605,7 @@ function HistoryLogCard({
                     <Tag className="m-0 text-[10px]">{formatLogTime(log.createdAt)}</Tag>
                     <Tag className="m-0 text-[10px]">{log.model}</Tag>
                     <Tag className="m-0 text-[10px]">{log.size}</Tag>
-                    <Tag className="m-0 text-[10px]">{log.resolution}p</Tag>
+                    <Tag className="m-0 text-[10px]">{videoResolutionLabel(log.resolution)}</Tag>
                     <Tag className="m-0 text-[10px]">{log.seconds}s</Tag>
                     <Tag className="m-0 text-[10px]">{formatDuration(log.durationMs)}</Tag>
                 </div>
@@ -2701,7 +2701,7 @@ function TaskInfo({ item, error, onCopyPrompt }: { item: GenerationResult; error
                 <Tag className="m-0">{formatLogTime(item.createdAt)}</Tag>
                 <Tag className="m-0">{item.model}</Tag>
                 <Tag className="m-0">{item.config.size || "auto"}</Tag>
-                <Tag className="m-0">{item.config.vquality || "720"}p</Tag>
+                <Tag className="m-0">{videoResolutionLabel(item.config.vquality || "720")}</Tag>
                 <Tag className="m-0">{item.config.videoSeconds || "6"}s</Tag>
                 {item.durationMs ? <Tag className="m-0">{formatDuration(item.durationMs)}</Tag> : null}
             </div>

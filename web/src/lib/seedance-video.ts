@@ -27,6 +27,7 @@ export const seedanceResolutionOptions = [
     { value: "480p", label: "480p" },
     { value: "720p", label: "720p" },
     { value: "1080p", label: "1080p" },
+    { value: "4k", label: "4K" },
 ] as const;
 
 export const seedanceRatioOptions = [
@@ -100,15 +101,15 @@ export function isSeedanceFastOrMiniModel(model: string) {
 
 export function normalizeSeedanceResolution(value: string, model = "") {
     const normalized = normalizeResolutionToken(value);
-    if (isSeedanceFastOrMiniModel(model) && normalized === "1080p") return "720p";
+    if (isSeedanceFastOrMiniModel(model) && (normalized === "1080p" || normalized === "4k")) return "720p";
     return seedanceResolutionOptions.some((item) => item.value === normalized) ? normalized : "720p";
 }
 
 export function normalizeResolutionToken(value: string) {
     if (value === "low") return "480p";
     if (value === "auto" || value === "high" || value === "medium") return "720p";
-    const resolution = String(value || "").replace(/p$/i, "") || "720";
-    return `${resolution}p`;
+    const resolution = String(value || "").trim().replace(/p$/i, "") || "720";
+    return /k$/i.test(resolution) ? resolution.toLowerCase() : `${resolution}p`;
 }
 
 export function normalizeSeedanceDuration(value: string, maxSeconds: number) {

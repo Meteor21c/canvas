@@ -272,7 +272,7 @@ func meteorVideoDuration(modelName string) *MeteorDuration {
 	switch modelName {
 	case "doubao-seedance-1.5-pro":
 		result.Max = 12
-	case "doubao-seedance-2.5":
+	case "doubao-seedance-2.5", "doubao-seedance-2.5-flash", "doubao-seedance-2.6", "doubao-seedance-2.6-flash":
 		result.Max = 30
 	case "doubao-seedance-2.0", "doubao-seedance-2.0-fast", "doubao-seedance-2.0-mini", "MiniMax-H3":
 	case "kling-v3", "kling-v3-omni":

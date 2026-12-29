@@ -274,10 +274,12 @@ func meteorVideoResolutionAllowed(modelName, value string) bool {
 		return false
 	}
 	switch modelName {
-	case "doubao-seedance-2.0-fast", "doubao-seedance-2.0-mini":
+	case "doubao-seedance-2.0-fast", "doubao-seedance-2.0-mini", "doubao-seedance-2.5-flash":
 		return value == "480p" || value == "720p"
-	case "doubao-seedance-1.5-pro", "doubao-seedance-2.5":
+	case "doubao-seedance-1.5-pro", "doubao-seedance-2.6-flash":
 		return value == "480p" || value == "720p" || value == "1080p"
+	case "doubao-seedance-2.6":
+		return value == "720p" || value == "1080p" || strings.EqualFold(value, "4K")
 	}
 	return true
 }

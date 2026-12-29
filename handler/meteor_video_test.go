@@ -113,7 +113,7 @@ func TestMeteorVideoUsesMainProtocolAndNeverReplays(t *testing.T) {
 		"invalid_reference":      `{"model":"doubao-seedance-2.5","reference_images":[{"unknown":"ignored-before"}]}`,
 		"tail_only":              `{"model":"doubao-seedance-2.5","last_frame":"https://example.com/a.png"}`,
 		"private_url":            `{"model":"doubao-seedance-2.5","duration":5,"resolution":"1080p","audio":true,"reference_videos":["http://127.0.0.1/private.mp4"]}`,
-		"unsupported_resolution": `{"model":"doubao-seedance-2.5","prompt":"fixture","resolution":"4K"}`,
+		"unsupported_resolution": `{"model":"doubao-seedance-2.5","prompt":"fixture","resolution":"8K"}`,
 	} {
 		badID := "client-invalid-" + name + uuid.NewString()
 		req := httptest.NewRequest("POST", "/api/v1/videos", strings.NewReader(invalid))

@@ -55,7 +55,7 @@ func TestMeteorVideoDocumentedInputMatrix(t *testing.T) {
 	if !strings.Contains(text, "\"videos\":3") || strings.Contains(strings.ToLower(text), "cost") {
 		t.Fatal("capability contract missing limit or leaks cost", text)
 	}
-	if meteorVideoResolutionAllowed("doubao-seedance-2.5", "4k") || meteorVideoResolutionAllowed("doubao-seedance-2.0-mini", "1080p") || !meteorVideoResolutionAllowed("doubao-seedance-2.0", "4K") {
+	if !meteorVideoResolutionAllowed("doubao-seedance-2.5", "4k") || !meteorVideoResolutionAllowed("doubao-seedance-2.5", "4K") || meteorVideoResolutionAllowed("doubao-seedance-2.0-mini", "1080p") || !meteorVideoResolutionAllowed("doubao-seedance-2.0", "4K") || meteorVideoResolutionAllowed("doubao-seedance-2.6", "480p") || !meteorVideoResolutionAllowed("doubao-seedance-2.6", "4K") || meteorVideoResolutionAllowed("doubao-seedance-2.6-flash", "4K") || meteorVideoResolutionAllowed("doubao-seedance-2.5-flash", "1080p") {
 		t.Fatal("documented resolutions drifted")
 	}
 }
