@@ -405,8 +405,8 @@ function OptionGrid({ options, value, onChange, columns = 2 }: { options: { valu
 
 function optionClass(active: boolean) {
     return [
-        "h-9 rounded-full border bg-transparent px-2 text-sm font-medium transition hover:opacity-80",
-        active ? "border-stone-950 text-stone-950 dark:border-stone-100 dark:text-stone-100" : "border-stone-200 text-stone-700 dark:border-stone-800 dark:text-stone-200",
+        "h-9 rounded-lg border px-2 text-sm font-medium transition hover:opacity-80",
+        active ? "border-stone-950 bg-stone-100 text-stone-950 dark:border-stone-100 dark:bg-stone-800 dark:text-stone-100" : "border-stone-200 bg-transparent text-stone-700 dark:border-stone-800 dark:text-stone-200",
     ].join(" ");
 }
 

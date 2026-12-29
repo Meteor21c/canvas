@@ -80,7 +80,7 @@ export function VideoSettingsPanel({ config, modelName, onConfigChange, theme, s
             {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
             {!available ? <p className="text-sm opacity-65">{isLoading ? "正在读取可用参数…" : data?.notice || "该模型参数暂不可用"}</p> : <>
                 <SettingGroup title="清晰度" color={theme.node.muted}>
-                    <div className="flex flex-wrap gap-2">{resolutions.map(value => <OptionPill key={value} selected={resolution === value} theme={theme} onClick={() => { onConfigChange("vquality", value); if (!fixedPrice) onConfigChange("size", videoSizeForResolution(value, config.size)); }}>{videoResolutionLabel(value).toUpperCase()}</OptionPill>)}</div>
+                    <div className={resolutions.length >= 4 ? "grid grid-cols-4 gap-2" : resolutions.length === 3 ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"}>{resolutions.map(value => <OptionPill key={value} selected={resolution === value} theme={theme} onClick={() => { onConfigChange("vquality", value); if (!fixedPrice) onConfigChange("size", videoSizeForResolution(value, config.size)); }}>{videoResolutionLabel(value).toUpperCase()}</OptionPill>)}</div>
                 </SettingGroup>
                 {aspectRatios.length ? <SettingGroup title="画面比例" color={theme.node.muted}>
                     <div className="grid grid-cols-3 gap-2">{aspectRatios.map(ratio => <OptionPill key={ratio} selected={normalizeSeedanceRatio(selected.size) === ratio} theme={theme} onClick={() => onConfigChange("size", fixedPrice || ratio === "adaptive" ? ratio : seedancePixelLabel(resolution, ratio))}>{ratio === "adaptive" ? "素材比例" : ratio}</OptionPill>)}</div>
@@ -166,7 +166,7 @@ export function videoSizeOptions(resolution: string) {
 
 function OptionPill({ selected, disabled = false, theme, onClick, children }: { selected: boolean; disabled?: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {
     return (
-        <button type="button" disabled={disabled} className="h-9 cursor-pointer rounded-full border px-2 text-sm transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35" style={{ background: "transparent", borderColor: selected ? theme.node.text : theme.node.stroke, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onClick={onClick}>
+        <button type="button" disabled={disabled} className="h-9 cursor-pointer whitespace-nowrap rounded-lg border px-2 text-sm font-medium transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-35" style={{ background: selected ? theme.toolbar.activeBg : "transparent", borderColor: selected ? theme.node.activeStroke : theme.node.stroke, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onClick={onClick}>
             {children}
         </button>
     );
