@@ -11,6 +11,7 @@ import { useVideoSelection } from "@/hooks/use-video-selection";
 import { useAutoDLWorkflow } from "@/hooks/use-autodl-workflow";
 import { getAutoDLCapabilities, isAutoDLConfig } from "@/lib/autodl";
 import { REFERENCE_UPLOAD_NOTICE } from "@/lib/meteor-video-input";
+import { seedanceDecimalDurationWarning } from "@/lib/seedance-video";
 import { defaultConfig, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -81,6 +82,8 @@ export function CanvasNodePromptPanel({ node, viewport, isRunning, onPromptChang
     const hasImageContent = isCanvasImageNodeType(node.type) && Boolean(node.metadata?.content);
     const sourcePrompt = isPanorama ? node.metadata?.panoramaSourcePrompt || "" : node.metadata?.prompt || "";
     const [prompt, setPrompt] = useState(sourcePrompt);
+    const seedancePromptText = [prompt, ...connectedNodes.filter((item) => item.type === CanvasNodeType.Text).map((item) => item.metadata?.content || "")].join("\n");
+    const promptDurationWarning = mode === "video" ? seedanceDecimalDurationWarning(seedancePromptText, config.model) : "";
     const [expanded, setExpanded] = useState(false);
     const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -168,6 +171,7 @@ export function CanvasNodePromptPanel({ node, viewport, isRunning, onPromptChang
                 style={{ background: "transparent", color: theme.node.text }}
                 placeholder={isPanorama ? "描述想生成的全景，或上传/连接图片作为参考" : promptPlaceholder(mode, hasImageContent, hasTextContent)}
             />
+            {promptDurationWarning ? <p className="mt-1.5 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-xs leading-4 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">{promptDurationWarning}</p> : null}
 
             <div className="mt-3 min-w-0 space-y-2" data-canvas-prompt-controls>
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_148px] items-center gap-2 [&>*:only-child]:col-span-2">

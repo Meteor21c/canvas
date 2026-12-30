@@ -192,3 +192,19 @@ export function seedanceVideoReferenceError(videos: ReferenceVideo[], limits = S
 }
 
 export const seedanceVideoReferenceHint = "参考视频需为 mp4/mov，H.264/H.265，FPS 24-60；含真人人脸素材请使用火山授权 asset:// 素材。";
+
+const seedanceDecimalDurationPattern = /(^|[^a-zA-Z0-9_./])(\d+\.\d+(?:\s*[-–—~到至]\s*\d+(?:\.\d+)?)?\s*(?:秒钟?|seconds?|secs?|s))(?![a-zA-Z0-9_])/gi;
+
+export function seedanceDecimalDurationWarning(prompt: string, model: string) {
+    if (!prompt || !isSeedanceVideoModel(model)) return "";
+    const matches: string[] = [];
+    for (const match of prompt.matchAll(seedanceDecimalDurationPattern)) {
+        const token = (match[2] || "").trim();
+        if (token && !matches.includes(token)) {
+            matches.push(token);
+            if (matches.length >= 2) break;
+        }
+    }
+    if (!matches.length) return "";
+    return `提示词含小数秒（${matches.join("、")}），Seedance 解析小数分镜时长易触发上游内部报错，建议改为整数秒或删除具体秒数描述。`;
+}

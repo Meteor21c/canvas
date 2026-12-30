@@ -50,7 +50,7 @@ import { VideoSettingsPanel, isKIEKlingV3Config, kieKlingOmniVariant, normalizeV
 import { canvasThemes } from "@/lib/canvas-theme";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { isMiniMaxH3Config } from "@/lib/minimax-video";
-import { ARK_SEEDANCE_REFERENCE_LIMITS, boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
+import { ARK_SEEDANCE_REFERENCE_LIMITS, boolConfig, isSeedanceVideoConfig, normalizeSeedanceRatio, seedanceDecimalDurationWarning, seedanceReferenceLabel, seedanceVideoReferenceError, seedanceVideoReferenceHint, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
 import { isAgnesVideoV25Model, modelKey, supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { deleteStoredMedia, downloadRemoteMedia, resolveMediaUrl, uploadMediaFile, uploadRemoteMediaToServer } from "@/services/file-storage";
 import { downloadVideoFile } from "@/services/media-download";
@@ -1816,6 +1816,7 @@ function WorkbenchPanel({
     const inputPolicy = capabilities?.videoInput;
     const frameReferencesEnabled = inputPolicy ? inputPolicy.firstFrame || inputPolicy.lastFrame : Boolean(config.videoWorkflowRef) || supportsVideoFrameReferences(model, channelProtocolForConfig({ ...config, model }));
     const materialError = videoInputError(capabilities, { references, firstFrame, lastFrame, videoReferences, audioReferences }, config.videoGenerateAudio === "true");
+    const promptDurationWarning = seedanceDecimalDurationWarning(prompt, model);
     const referenceLimits =
         !config.videoWorkflowRef && channelProtocolForConfig({ ...config, model, videoModel: model }) === "ark" && (modelKey(model).includes("seedance-2-5") || modelKey(model).includes("seedance2-5"))
             ? ARK_SEEDANCE_REFERENCE_LIMITS
@@ -1852,6 +1853,7 @@ function WorkbenchPanel({
                                 <Button title="切换到侧边工作台" icon={<PanelLeft className="size-4" />} onClick={() => onLayoutChange("side")} />
                             </div>
                         </div>
+                        {promptDurationWarning ? <p className="rounded-lg border border-amber-300/70 bg-amber-50/90 px-3 py-1.5 text-xs leading-5 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">{promptDurationWarning}</p> : null}
                         <div className={`max-h-[45vh] overflow-y-auto ${bottomSettingsCollapsed ? "hidden lg:block" : "block"}`}>
                             <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
                                 <label className="grid gap-1 text-xs text-stone-500 dark:text-stone-400">
@@ -1921,6 +1923,7 @@ function WorkbenchPanel({
                             </Button>
                         </div>
                         <Input.TextArea value={prompt} onChange={(event) => onPromptChange(event.target.value)} rows={6} placeholder="描述镜头运动、主体动作、场景氛围和画面风格" />
+                        {promptDurationWarning ? <p className="rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-xs leading-5 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">{promptDurationWarning}</p> : null}
                     </div>
                 </WorkbenchSection>
                 {frameReferencesEnabled ? (

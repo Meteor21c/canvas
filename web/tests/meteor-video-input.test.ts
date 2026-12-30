@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { assertReferenceFileSize, referenceAccept, SITE_REFERENCE_UPLOADS, videoInputError } from "../src/lib/meteor-video-input";
+import { seedanceDecimalDurationWarning } from "../src/lib/seedance-video";
 import type { MeteorCapabilities } from "../src/types/meteor-pricing";
 
 const caps = {
@@ -45,4 +46,12 @@ test("per-model capabilities allow audio-only or disallow generated audio with r
 test("aggregate budgets use bytes as well as counts", () => {
     const generous = { ...caps, videoInput: { ...caps.videoInput!, referenceLimits: { images: 4, videos: 4, audios: 4, total: 4 } } };
     expect(videoInputError(generous, { videoReferences: Array.from({ length: 3 }, () => ({ bytes: 40 * 1024 * 1024, durationMs: 5000 })) })).toContain("100 MiB");
+});
+
+test("Seedance decimal duration prompt warning flags fractional seconds without false positives", () => {
+    expect(seedanceDecimalDurationWarning("02-04.5 秒 共 2.5 秒 配图", "doubao-seedance-2.0")).toContain("04.5 秒、2.5 秒");
+    expect(seedanceDecimalDurationWarning("镜头 2.5-5秒 推近，7.5s 结束", "doubao-seedance-2.6")).toContain("2.5-5秒、7.5s");
+    expect(seedanceDecimalDurationWarning("1.5 seconds slow pan", "doubao-seedance-2.5")).toContain("1.5 seconds");
+    expect(seedanceDecimalDurationWarning("Seedance 2.5 生成 4 秒视频，参考 https://a.com/2.5s.mp4", "doubao-seedance-2.5")).toBe("");
+    expect(seedanceDecimalDurationWarning("02-04.5 秒 共 2.5 秒", "kling-v3")).toBe("");
 });

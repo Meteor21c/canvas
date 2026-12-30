@@ -8,6 +8,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PriceSummary } from "@/components/pricing/price-summary";
 import { useVideoSelection } from "@/hooks/use-video-selection";
 import { isAutoDLConfig } from "@/lib/autodl";
+import { seedanceDecimalDurationWarning } from "@/lib/seedance-video";
 import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -41,7 +42,9 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, videoFram
     const credits = requestCreditCost({ channelMode: config.channelMode, modelCosts, model: config.model, count: mode === "image" ? count : 1, seconds: mode === "video" ? config.videoSeconds : undefined });
     const chipStyle = { background: theme.node.fill, borderColor: theme.node.stroke, color: theme.node.text };
     const hasAnyInput = Boolean(inputSummary.textCount || inputSummary.imageCount || inputSummary.videoCount || inputSummary.audioCount);
-    const hasComposerContent = Boolean((node.metadata?.composerContent ?? node.metadata?.prompt ?? "").trim());
+    const composerText = node.metadata?.composerContent ?? node.metadata?.prompt ?? "";
+    const hasComposerContent = Boolean(composerText.trim());
+    const promptDurationWarning = mode === "video" ? seedanceDecimalDurationWarning(composerText, config.model) : "";
     const canGenerate = (mode !== "text" && Boolean(node.metadata?.workflowRef)) || hasComposerContent || (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput);
 
     return (
@@ -121,6 +124,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, videoFram
                 ) : null}
             </div>
 
+            {promptDurationWarning ? <p className="mb-2 rounded-lg border border-amber-300/70 bg-amber-50/90 px-2.5 py-1.5 text-xs leading-4 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">{promptDurationWarning}</p> : null}
             {mode === "image" || mode === "video" ? <div className="mb-3"><PriceSummary config={config} capability={mode} model={config.model} inputVideo={inputSummary.videoCount > 0} compact /></div> : null}
             <Button
                 type="primary"
