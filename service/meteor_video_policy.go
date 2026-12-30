@@ -52,11 +52,16 @@ func meteorUploadsPolicy() *MeteorUploadPolicy {
 func meteorVideoInputPolicy(modelName string) *MeteorVideoInputPolicy {
 	p := &MeteorVideoInputPolicy{Modes: []string{"text", "frames"}, ReferenceTypes: []string{}, FirstFrame: true, LastFrame: true, LastFrameRequiresFirst: true, ReferenceVideoWithGeneratedAudio: true, ReferenceLimits: MeteorReferenceLimits{Total: 4}, ValidationNotice: "单张图片10 MiB、单个视频50 MiB、单个音频20 MiB，单次素材总计100 MiB。首尾帧与参考素材分开提交。"}
 	switch modelName {
-	case "doubao-seedance-2.5":
+	case "doubao-seedance-2.5", "doubao-seedance-2.6", "doubao-seedance-2.6-flash":
 		p.Modes = append(p.Modes, "reference")
 		p.ReferenceTypes = []string{"image", "video", "audio"}
 		p.ReferenceLimits = MeteorReferenceLimits{Images: 10, Videos: 4, Audios: 4, Total: 10}
 		p.AudioOnlyReferences = true
+		p.ReferenceDuration = &MeteorDuration{Min: 2, Max: 30}
+	case "doubao-seedance-2.5-flash":
+		p.Modes = append(p.Modes, "reference")
+		p.ReferenceTypes = []string{"image", "video", "audio"}
+		p.ReferenceLimits = MeteorReferenceLimits{Images: 9, Videos: 3, Audios: 3, Total: 10}
 		p.ReferenceDuration = &MeteorDuration{Min: 2, Max: 30}
 	case "doubao-seedance-2.0", "doubao-seedance-2.0-fast", "doubao-seedance-2.0-mini":
 		p.Modes = append(p.Modes, "reference")
